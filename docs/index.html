@@ -309,7 +309,7 @@ footer{border-top:1px solid var(--rule);padding:32px 0 44px;display:flex;flex-wr
 
 <script>
 // Descarga directa del ultimo APK publicado.
-fetch('https://api.github.com/repos/lalexdc14-dotcom/Metrored/releases/latest')
+fetch('https://api.github.com/repos/NYVORS/Metrored/releases/latest')
   .then(function(r){return r.ok?r.json():null}).then(function(j){
     if(!j)return;
     var apk=(j.assets||[]).find(function(a){return /\.apk$/i.test(a.name)});
