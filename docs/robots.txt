@@ -1,4 +1,5 @@
+
 User-agent: *
 Allow: /
 
-Sitemap: https://NYVORS.github.io/Metrored/sitemap.xml
+Sitemap: https://nyvors.github.io/Metrored/sitemap.xml
