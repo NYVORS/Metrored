@@ -1,17 +1,16 @@
-
 <!doctype html>
-<html lang="es">
+<html lang="es-MX">
 <head>
 <meta name="google-site-verification" content="gv9OLn0UhpKQknNf7hB7nsG8x4LDA9O9AhP4ESqKJr4" />
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 
-<title>MetroRed Rioverde | Rutas y tiempos de llegada</title>
+<title>MetroRed Rioverde | App de rutas y tiempos de llegada del camión</title>
 
-<meta name="description" content="Consulta las rutas L1 y L2 de MetroRed en Rioverde y Ciudad Fernández. Conoce las paradas, revisa los tiempos estimados de llegada y descubre la plataforma independiente de NYVORS.">
+<meta name="description" content="App gratis para Android con las rutas L1 y L2 del MetroRed en Rioverde y Ciudad Fernández: paradas y tiempo estimado de llegada del camión. Por NYVORS.">
 
 <meta name="author" content="NYVORS">
-<meta name="robots" content="index, follow">
+<meta name="robots" content="index, follow, max-image-preview:large">
 <meta name="theme-color" content="#E7EAEC">
 
 <link rel="canonical" href="https://nyvors.github.io/Metrored/">
@@ -19,18 +18,19 @@
 <meta property="og:type" content="website">
 <meta property="og:locale" content="es_MX">
 <meta property="og:site_name" content="MetroRed Rioverde | NYVORS">
-<meta property="og:title" content="MetroRed Rioverde | Consulta rutas y tiempos">
-<meta property="og:description" content="Consulta las paradas y los tiempos estimados de las líneas L1 y L2 de MetroRed en Rioverde y Ciudad Fernández. Proyecto independiente de NYVORS.">
+<meta property="og:title" content="MetroRed Rioverde | Sabe cuánto falta para tu camión">
+<meta property="og:description" content="Rutas L1 y L2, paradas y tiempos estimados de llegada del MetroRed en Rioverde y Ciudad Fernández. App gratis para Android.">
 <meta property="og:url" content="https://nyvors.github.io/Metrored/">
 <meta property="og:image" content="https://nyvors.github.io/Metrored/icon.png">
 <meta property="og:image:alt" content="Icono de MetroRed Rioverde de NYVORS">
 
 <meta name="twitter:card" content="summary">
-<meta name="twitter:title" content="MetroRed Rioverde | NYVORS">
-<meta name="twitter:description" content="Rutas, paradas y tiempos estimados de MetroRed en Rioverde.">
+<meta name="twitter:title" content="MetroRed Rioverde | Sabe cuánto falta para tu camión">
+<meta name="twitter:description" content="Rutas, paradas y tiempos estimados de llegada del MetroRed en Rioverde. App gratis para Android.">
 <meta name="twitter:image" content="https://nyvors.github.io/Metrored/icon.png">
 
 <link rel="icon" type="image/png" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -42,7 +42,7 @@
   "@context": "https://schema.org",
   "@type": "WebSite",
   "name": "MetroRed Rioverde",
-  "alternateName": ["MetroRed Rioverde NYVORS", "MetroRed SLP"],
+  "alternateName": ["MetroRed Rioverde NYVORS", "MetroRed SLP", "MetroRed Rioverde app"],
   "url": "https://nyvors.github.io/Metrored/",
   "inLanguage": "es-MX",
   "publisher": {
@@ -61,7 +61,7 @@
   "applicationCategory": "TravelApplication",
   "inLanguage": "es-MX",
   "isAccessibleForFree": true,
-  "description": "Aplicación independiente de NYVORS para consultar paradas, rutas y tiempos estimados de llegada del MetroRed en Rioverde y Ciudad Fernández, San Luis Potosí.",
+  "description": "Aplicación independiente de NYVORS para consultar paradas, rutas y tiempos estimados de llegada del MetroRed (transporte público) en Rioverde y Ciudad Fernández, San Luis Potosí.",
   "author": {
     "@type": "Organization",
     "name": "NYVORS"
@@ -71,10 +71,45 @@
     "price": "0",
     "priceCurrency": "MXN"
   },
+  "downloadUrl": "https://github.com/NYVORS/Metrored/releases/latest",
   "url": "https://nyvors.github.io/Metrored/"
 }
 </script>
-</head>
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "inLanguage": "es-MX",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "¿Cuánto cuesta MetroRed Rioverde?",
+      "acceptedAnswer": {"@type": "Answer", "text": "Nada. NYVORS la publica sin fines de lucro y no tiene costo para los pasajeros."}
+    },
+    {
+      "@type": "Question",
+      "name": "¿MetroRed Rioverde es GPS en tiempo real?",
+      "acceptedAnswer": {"@type": "Answer", "text": "No. La posición de cada camión se calcula con los tiempos observados y se corrige con los reportes de los pasajeros."}
+    },
+    {
+      "@type": "Question",
+      "name": "¿Es la misma app que Metrored de Google Play?",
+      "acceptedAnswer": {"@type": "Answer", "text": "No. La app Metrored de Google Play es un servicio distinto, de citas médicas. MetroRed Rioverde, de NYVORS, es para consultar rutas, paradas y tiempos de llegada del transporte público en Rioverde."}
+    },
+    {
+      "@type": "Question",
+      "name": "¿Cómo aviso que ya llegó el camión?",
+      "acceptedAnswer": {"@type": "Answer", "text": "Cuando estás cerca de una parada, la app te pregunta si ya llegó. Tu respuesta se comparte con los demás usuarios."}
+    },
+    {
+      "@type": "Question",
+      "name": "¿Por qué MetroRed Rioverde no está en Play Store?",
+      "acceptedAnswer": {"@type": "Answer", "text": "Por ahora está en beta y se distribuye desde esta página."}
+    }
+  ]
+}
+</script>
 
 <style>
 :root{
@@ -208,7 +243,7 @@ footer{border-top:1px solid var(--rule);padding:32px 0 44px;display:flex;flex-wr
     <div class="hero">
       <div>
         <h1>Sabe cuánto falta para tu MetroRed</h1>
-        <p class="lead">Paradas, tiempo estimado de llegada y reportes de otros pasajeros de las líneas L1 y L2 en Rioverde, San Luis Potosí. Gratis y para Android.</p>
+        <p class="lead">App de transporte público para Rioverde, San Luis Potosí: paradas, tiempo estimado de llegada del camión y reportes de otros pasajeros de las líneas L1 y L2. Gratis y para Android.</p>
         <div class="cta">
           <a id="dl" class="btn" href="https://github.com/NYVORS/Metrored/releases/latest">Descargar APK</a>
           <span class="ver" id="ver">Última versión en GitHub</span>
@@ -250,7 +285,7 @@ footer{border-top:1px solid var(--rule);padding:32px 0 44px;display:flex;flex-wr
     </section>
 
     <section id="lineas">
-      <h2>Líneas y paradas</h2>
+      <h2>Líneas y paradas del MetroRed en Rioverde</h2>
       <p class="sec-lead">El cuadrado marca las paradas donde puedes cambiar de línea.</p>
       <div class="lines">
         <div>
@@ -296,6 +331,7 @@ footer{border-top:1px solid var(--rule);padding:32px 0 44px;display:flex;flex-wr
       <h2>Preguntas frecuentes</h2>
       <details><summary>¿Cuánto cuesta?</summary><p>Nada. NYVORS la publica sin fines de lucro y no tiene costo para los pasajeros.</p></details>
       <details><summary>¿Es GPS en tiempo real?</summary><p>No. La posición de cada camión se calcula con los tiempos observados y se corrige con los reportes de los pasajeros.</p></details>
+      <details><summary>¿Es la misma app que Metrored de Google Play?</summary><p>No. La app Metrored de Google Play es un servicio distinto, de citas médicas. MetroRed Rioverde, de NYVORS, es para consultar rutas, paradas y tiempos de llegada del transporte público en Rioverde.</p></details>
       <details><summary>¿Cómo aviso que ya llegó el camión?</summary><p>Cuando estás cerca de una parada, la app te pregunta si ya llegó. Tu respuesta se comparte con los demás usuarios.</p></details>
       <details><summary>¿Por qué no está en Play Store?</summary><p>Por ahora está en beta y se distribuye desde esta página.</p></details>
     </section>
