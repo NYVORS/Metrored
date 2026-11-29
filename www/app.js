@@ -6,6 +6,8 @@
 // - L1: se estima con la velocidad promedio real de L2. Frecuencia de 20 min.
 // - EN LINEA: cuando alguien confirma "ya llego" el reporte se guarda en Firebase (coleccion "reportes")
 //   y todos los telefonos ajustan los camiones simulados con el ultimo reporte de cada linea.
+// - HORARIO DE SERVICIO: de 6:00 a 21:00 (hora de Rioverde). La simulacion arranca a las 6:00 con el primer
+//   camion saliendo de la base; fuera de ese horario la app muestra "Fuera de servicio".
 // ============================================================
 
 const LINES = [
@@ -58,6 +60,38 @@ const REAL_T_REV = { L2: [43, 38, 34, 30, 28, 24, 22, 18, 16, 14, 9, 6, 5, 3, 0]
 // UPDATE_REPO = 'usuario/repositorio' (publico). Si queda vacio, no se busca nada.
 const APP_VERSION = '3.2.0', UPDATE_REPO = 'lalexdc14-dotcom/Metrored', VER_KEY = 'mr_appver_v1';
 let SPEED = 300;           // m/min (se recalcula con la calibracion)
+
+// ---------- Horario de servicio ----------
+// El servicio va de 6:00 a 21:00, hora de Rioverde (America/Mexico_City), sin importar la zona horaria del telefono.
+// svcMin(ms) = minutos transcurridos desde las 6:00 de ese dia (negativo antes de abrir, >= SERVICE_LEN despues de cerrar).
+const SERVICE_START = 6 * 60, SERVICE_END = 21 * 60, SERVICE_LEN = SERVICE_END - SERVICE_START;
+let SVC_FMT = null;
+try { SVC_FMT = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Mexico_City', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }); } catch (e) {}
+function svcMin(ms) {
+  let h, m, s;
+  if (SVC_FMT) {
+    const p = SVC_FMT.formatToParts(new Date(ms)), g = t => +p.find(x => x.type === t).value;
+    h = g('hour') % 24; m = g('minute'); s = g('second');
+  } else { const d = new Date(ms); h = d.getHours(); m = d.getMinutes(); s = d.getSeconds(); }
+  return h * 60 + m + s / 60 + (ms % 1000) / 60000 - SERVICE_START;
+}
+function svc(ms) { const sm = svcMin(ms || Date.now()); return { sm, on: sm >= 0 && sm < SERVICE_LEN }; }
+function serviceNote() {
+  const sv = svc();
+  if (sv.on) return 'Servicio de 6:00 a 21:00.';
+  if (sv.sm < 0) {
+    const m = Math.ceil(-sv.sm), h = Math.floor(m / 60);
+    return 'Fuera de servicio. El MetroRed inicia a las 6:00 (en ' + (h ? h + ' h ' : '') + (m % 60) + ' min).';
+  }
+  return 'Fuera de servicio. El servicio termin\u00f3 a las 21:00 y reinicia ma\u00f1ana a las 6:00.';
+}
+// Fase del ciclo de un camion a partir de los minutos de servicio que lleva (p). Antes de salir espera en la base de
+// salida (hasta DWELL min antes); si falta mas, todavia no esta en la calle (null).
+function phaseOf(ln, p) {
+  if (p >= 0) return p % ln.cycle;
+  if (-p <= ln.dwell) return ln.cycle + p;
+  return null;
+}
 
 const STORE_KEY = 'mr_stops_v4', ROUTE_KEY = 'mr_route_v4_', FAV_KEY = 'mr_fav_v1', REP_KEY = 'mr_rep_v1';
 // Ultimo reporte "ya llego" de cada linea: { li, i, d, left, ts(ms), uid }. Viene de este telefono o de otros usuarios.
@@ -244,13 +278,18 @@ function positionAtReverse(ln, minutes) {
 }
 
 // ---------- Simulacion (sustituir por datos reales) ----------
+// Solo hay camiones de 6:00 a 21:00. A las 6:00 sale el camion 1 de la base; los demas salen escalonados
+// (cada "headway" min) y esperan en la base hasta su hora. Fuera de horario no hay camiones.
 function fetchBuses() {
-  const out = [];
+  const out = [], sv = svc();
+  if (!sv.on) return out;
   LINES.forEach(ln => {
-    const now = Date.now() / 60000, off = busOffsets(ln);
+    if (!ln.cycle) return;
+    const off = busOffsets(ln);
     for (let k = 0; k < ln.nBuses; k++) {
-      const phase = (((now + (off[k] || 0) - k * ln.headway) % ln.cycle) + ln.cycle) % ln.cycle;
-      out.push(busFromPhase(ln, k, phase));
+      const ph = phaseOf(ln, sv.sm + (off[k] || 0) - k * ln.headway);
+      if (ph === null) continue;           // todavia no sale a la calle
+      out.push(busFromPhase(ln, k, ph));
     }
   });
   return out;
@@ -267,10 +306,12 @@ function busFromPhase(ln, k, p) {
 // Llegadas de cada camion a una parada (ordenadas).
 // here = el camion esta en la estacion. En las bases (Llanitos y Tecnologico) espera de 15 a 20 min antes de salir:
 // ahi board = es la base donde sube el pasajero y dep = minutos que le faltan para salir.
-function arrivals(ln, d, i, buses) {
+// Las llegadas que caerian despues de las 21:00 se descartan (skipClose = true las conserva, solo para calculos internos).
+function arrivals(ln, d, i, buses, skipClose) {
   const st = ln.stops[i], T0 = ln.T0, T1 = ln.T1, W = ln.dwell, c = ln.cycle, last = ln.stops.length - 1;
   const target = d === 0 ? st.t : T0 + W + st.rt;
   const boarding = (i === 0 && d === 0) || (i === last && d === 1);
+  const sm0 = skipClose ? -Infinity : svcMin(Date.now());
   return buses.filter(b => b.line === ln.id).map(b => {
     const p = b.phase, el = (((p - target) % c) + c) % c;
     let w = (((target - p) % c) + c) % c;
@@ -286,7 +327,7 @@ function arrivals(ln, d, i, buses) {
       text = (j - i <= 0 ? 'es la proxima parada' : 'a ' + (j - i) + ' paradas') + ' (viene de ' + ln.stops[Math.min(j + 1, last)].n + ')';
     }
     return { w, bus: b, here: inBase || (i !== 0 && i !== last && el < segDwell(ln, d, i)), inBase, board: inBase && boarding, dep, text };
-  }).sort((x, y) => x.w - y.w);
+  }).filter(a => skipClose || a.here || sm0 + a.w <= SERVICE_LEN).sort((x, y) => x.w - y.w);
 }
 // Minutos para los proximos camiones. En la base cuenta tambien el que esta esperando (w = minutos para que salga).
 const waits = (ln, d, i, buses) => arrivals(ln, d, i, buses).filter(a => !a.here || a.board).map(a => a.w);
@@ -304,7 +345,7 @@ function renderFav() {
   const ln = LINES[fav.l], st = ln.stops[fav.i];
   const w = waits(ln, fav.d, fav.i, state.buses)[0];
   const dest = fav.d === 0 ? ln.stops[ln.stops.length - 1].n : ln.stops[0].n;
-  const txt = w === undefined ? '\u2014' : (w <= 1 ? 'Llegando' : mins(w) + ' min');
+  const txt = !svc().on ? 'Cerrado' : w === undefined ? '\u2014' : (w <= 1 ? 'Llegando' : mins(w) + ' min');
   el.innerHTML = '<button class="favcard"><span>\u2b50 Mi parada</span><b>' + st.n + '</b><small>' + ln.short + ' \u2192 ' + dest + '</small><em>' + txt + '</em></button>';
   el.firstChild.onclick = () => { lineIdx = fav.l; dir = fav.d; selStop = fav.i; viewIdx = 0; clearBuses(); drawAll(); state.map.setView([st.lat, st.lng], 16); };
 }
@@ -345,6 +386,7 @@ function bindDirs(el) {
   el.querySelectorAll('.dir').forEach(b => b.onclick = () => { dir = +b.dataset.d; refresh(); renderView(); });
 }
 function etaText(arr) {
+  if (!svc().on) return '<div class="eta late"><b>\u2014</b><small>fuera de servicio</small></div>';
   const h = arr.find(x => x.here), n = arr.find(x => !x.here);
   if (h && h.board) return '<div class="eta here"><b>En la estaci\u00f3n</b><small>Sale ~' + inMin(h.dep) + '</small></div>';
   if (h) return '<div class="eta here"><b>En la estaci\u00f3n</b><small>' + h.bus.id + (n ? ' \u00b7 sig. ' + inMin(n.w) : '') + '</small></div>';
@@ -379,7 +421,8 @@ function renderView() {
   }
 
   else if (viewIdx === 1) {
-    el.innerHTML = '<div class="stops">' + buses.filter(b => b.line === ln.id).map(b => busCard(ln, b)).join('') + '</div>';
+    const lb = buses.filter(b => b.line === ln.id);
+    el.innerHTML = lb.length ? '<div class="stops">' + lb.map(b => busCard(ln, b)).join('') + '</div>' : '<p class="note">' + serviceNote() + '</p>';
   }
 
   else if (viewIdx === 2) {
@@ -401,15 +444,17 @@ function renderView() {
   else if (viewIdx === 3) {
     const i = Math.min(schedStop, ln.stops.length - 1);
     const opts = ln.stops.map((s, k) => '<option value="' + k + '"' + (k === i ? ' selected' : '') + '>' + s.n + '</option>').join('');
+    const sv = svc();
     const w = waits(ln, dir, i, buses);
-    // Proximos camiones: los de este ciclo y los del siguiente (cada 20 min)
+    // Proximos camiones: los de este ciclo y los del siguiente (cada 20 min), solo los que llegan antes de las 21:00
     const list = [];
     for (let r = 0; r < 2; r++) w.forEach(x => list.push(x + r * ln.cycle));
-    const next = list.sort((a, b) => a - b).slice(0, 6);
+    const next = sv.on ? list.filter(x => sv.sm + x <= SERVICE_LEN).sort((a, b) => a - b).slice(0, 6) : [];
+    const body = next.length
+      ? '<ul class="times">' + next.map(x => '<li><span>' + inMin(x) + '</span><small>en ' + mins(x) + ' min</small></li>').join('') + '</ul><p class="note">Cada ~' + mins(ln.headway) + ' min \u00b7 Servicio de 6:00 a 21:00</p>'
+      : '<p class="note">' + (sv.on ? 'Ya no hay m\u00e1s camiones hoy. El servicio termina a las 21:00.' : serviceNote()) + '</p>';
     el.innerHTML = dirButtons() + '<label class="lab">Parada<select id="selS">' + opts + '</select></label>' +
-      '<div class="card"><b>Pr\u00f3ximos camiones en ' + ln.stops[i].n + '</b><ul class="times">' +
-      next.map(x => '<li><span>' + inMin(x) + '</span><small>en ' + mins(x) + ' min</small></li>').join('') + '</ul>' +
-      '<p class="note">Cada ~' + mins(ln.headway) + ' min</p></div>';
+      '<div class="card"><b>Pr\u00f3ximos camiones en ' + ln.stops[i].n + '</b>' + body + '</div>';
     bindDirs(el);
     document.getElementById('selS').onchange = e => { schedStop = +e.target.value; selStop = schedStop; renderView(); drawStatic(); };
   }
@@ -472,7 +517,7 @@ function updateTrip() {
   const walk = originDistance < 400 ? Math.ceil(originDistance / 75) : 0;
   const firstWait = LA.id === LB.id ? Math.max(0, waits(LA, pl.toStop > pl.fromStop ? 0 : 1, pl.fromStop, state.buses)[0] || 0) : 5;
   const total = best.minutes + walk + firstWait;
-  el.innerHTML = '<div class="card"><div class="stats"><div><b>' + km(best.distance) + ' km</b><small>distancia</small></div><div><b>' + mins(best.minutes) + ' min</b><small>en ruta</small></div><div><b>' + mins(total) + ' min</b><small>total</small></div></div><p><b>' + A.n + '</b> → <b>' + B.n + '</b></p><p class="note">' + best.path + '. Espera: ' + mins(firstWait) + ' min.' + (traffic > 1 ? ' Incluye margen por tr\u00e1fico.' : '') + (walk ? ' Caminata: ' + walk + ' min.' : '') + '</p></div>';
+  el.innerHTML = (svc().on ? '' : '<p class="note">' + serviceNote() + '</p>') + '<div class="card"><div class="stats"><div><b>' + km(best.distance) + ' km</b><small>distancia</small></div><div><b>' + mins(best.minutes) + ' min</b><small>en ruta</small></div><div><b>' + mins(total) + ' min</b><small>total</small></div></div><p><b>' + A.n + '</b> → <b>' + B.n + '</b></p><p class="note">' + best.path + '. Espera: ' + mins(firstWait) + ' min.' + (traffic > 1 ? ' Incluye margen por tr\u00e1fico.' : '') + (walk ? ' Caminata: ' + walk + ' min.' : '') + '</p></div>';
 }
 
 // Capa fija: linea y paradas
@@ -642,19 +687,22 @@ function updateNear() {
 // Un reporte dice: en el momento ts el camion estaba en la parada i, sentido d (en una base: le faltaban "left" min para salir).
 // Con el se calcula cuanto hay que adelantar el reloj de la linea para que un camion simulado coincida con ese hecho.
 // Se calcula sobre el reloj "crudo" (sin ajustes) y por eso todos los telefonos llegan al mismo resultado.
+// Un reporte hecho fuera del horario de servicio (6:00 a 21:00) no corresponde a ningun camion: devuelve null.
 function offsetFromReport(ln, r) {
-  const last = ln.stops.length - 1, c = ln.cycle, at = r.ts / 60000;
+  const last = ln.stops.length - 1, c = ln.cycle, sm = svcMin(r.ts);
+  if (sm < 0 || sm >= SERVICE_LEN) return null;
   const phases = [];
-  for (let k = 0; k < ln.nBuses; k++) phases.push((((at - k * ln.headway) % c) + c) % c);
+  for (let k = 0; k < ln.nBuses; k++) { const ph = phaseOf(ln, sm - k * ln.headway); if (ph !== null) phases.push({ k, p: ph }); }
+  if (!phases.length) return null;
   const base = (r.i === 0 && r.d === 0) || (r.i === last && r.d === 1);
   if (base) {
     const target = r.d === 0 ? c - r.left : ln.T0 + ln.dwell - r.left;   // fase en que el camion espera en la base con "left" min por salir
-    return phases.map((p, k) => { let x = (target - p) % c; if (x > c / 2) x -= c; if (x < -c / 2) x += c; return { k, x }; })
+    return phases.map(({ k, p }) => { let x = (target - p) % c; if (x > c / 2) x -= c; if (x < -c / 2) x += c; return { k, x }; })
       .reduce((m, o) => Math.abs(o.x) < Math.abs(m.x) ? o : m);
   }
-  const buses = phases.map((p, k) => busFromPhase(ln, k, p));
-  return arrivals(ln, r.d, r.i, buses).map(a => ({ k: parseInt(a.bus.id.split('-').pop(), 10) - 1, x: a.w > c / 2 ? a.w - c : a.w }))
-    .reduce((m, o) => Math.abs(o.x) < Math.abs(m.x) ? o : m);
+  const buses = phases.map(({ k, p }) => busFromPhase(ln, k, p));
+  const cands = arrivals(ln, r.d, r.i, buses, true).map(a => ({ k: parseInt(a.bus.id.split('-').pop(), 10) - 1, x: a.w > c / 2 ? a.w - c : a.w }));
+  return cands.length ? cands.reduce((m, o) => Math.abs(o.x) < Math.abs(m.x) ? o : m) : null;
 }
 // ---------- Reportes "ya llego": ajuste por camion + registro ----------
 // Un reporte SOLO corrige al camion al que corresponde (el que segun el horario esta mas cerca de ese evento), nunca a toda la linea.
@@ -691,6 +739,7 @@ function busOffsets(ln) {
       const m = offsetFromReport(ln, r);
       if (m && isFinite(m.x) && m.k >= 0 && m.k < n && Math.abs(m.x) <= MAX_ADJ_MIN) { ln._bo[m.k] = { off: m.x, ts: r.ts }; markLog(r, true, m.x, 'camion ' + (m.k + 1)); }
       else if (m) markLog(r, false, m.x, 'difiere ' + Math.round(Math.abs(m.x)) + ' min del horario (max ' + MAX_ADJ_MIN + ')');
+      else markLog(r, false, 0, 'fuera del horario de servicio');
     }
   }
   // Las correcciones se aplican de forma gradual (hasta 15 s de horario por segundo) para que el camion se deslice y no "salte".
@@ -844,15 +893,21 @@ function submitServiceReport(r) {
 function renderNet() {
   const el = document.getElementById('net');
   if (!el) return;
-  const ln = LINES[lineIdx], r = reports[ln.id];
-  const dot = online.state === 'ok' ? '🟢' : online.state === 'connecting' ? '🟡' : '⚪';
-  const st = online.state === 'ok' ? 'En línea' : online.state === 'connecting' ? 'Conectando…' : 'Sin conexión';
+  const ln = LINES[lineIdx], r = reports[ln.id], sv = svc();
+  const dot = !sv.on ? '🔴' : online.state === 'ok' ? '🟢' : online.state === 'connecting' ? '🟡' : '⚪';
+  const st = !sv.on ? 'Fuera de servicio' : online.state === 'ok' ? 'En línea' : online.state === 'connecting' ? 'Conectando…' : 'Sin conexión';
   let info = 'Sin reportes recientes';
   if (r) {
     const age = Math.max(0, (Date.now() - r.ts) / 60000);
     info = (age <= STALE_MIN ? 'Confirmado ' : 'Último reporte ') + (age < 1 ? 'hace un momento' : 'hace ' + mins(age) + ' min') + ' · ' + ln.stops[r.i].n;
   }
-  el.innerHTML = '<div class="netbar ' + online.state + '"><span>' + dot + ' ' + st + '</span><small>' + info + '</small></div>';
+  if (!sv.on) {
+    const m = Math.ceil(-sv.sm), h = Math.floor(m / 60);
+    info = sv.sm < 0 ? 'Inicia a las 6:00 (en ' + (h ? h + ' h ' : '') + (m % 60) + ' min)' : 'Terminó a las 21:00 · Reinicia mañana 6:00';
+  }
+  const closedStyle = sv.on ? '' : ' style="background:#fdecea;color:#8a1f11"';
+  const closedSmall = sv.on ? '' : ' style="color:#8a1f11"';
+  el.innerHTML = '<div class="netbar ' + online.state + '"' + closedStyle + '><span>' + dot + ' ' + st + '</span><small' + closedSmall + '>' + info + '</small></div>';
 }
 function renderNear() {
   const el = document.getElementById('near');
@@ -876,7 +931,8 @@ function renderNear() {
     return a ? '<div class="nrow"><span>' + lab(d) + '<small>' + a.bus.id + ' \u00b7 ' + (base ? 'sale' : 'llega') + ' a las ' + inMin(a.w) + '</small></span><b class="cd" data-ts="' + (Date.now() + a.w * 60000) + '"></b></div>' : '';
   }).join('');
   let html;
-  if (n.d > 250) html = head + '<p class="nq">A\u00fan no est\u00e1s en la parada. Si sales ahora, el siguiente MetroRed pasa en:</p>' + rows();
+  if (!svc().on) html = head + '<div class="nhere" style="background:#fdecea;color:#8a1f11">\u26d4 Fuera de servicio</div><p class="nq">' + serviceNote() + '</p>';
+  else if (n.d > 250) html = head + '<p class="nq">A\u00fan no est\u00e1s en la parada. Si sales ahora, el siguiente MetroRed pasa en:</p>' + rows();
   else if (loc.answer && loc.answer.ask !== undefined) {
     // Ya esta en la base: se pregunta hace cuanto llego para no hacerlo salir de inmediato.
     const W = Math.round(ln.dwell);
