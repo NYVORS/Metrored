@@ -477,8 +477,10 @@ function renderView() {
       const status = b.dataset.status, i = +document.getElementById('repStop').value, d = +document.getElementById('repDir').value;
       const ageMin = status === 'now' ? 0 : status === 'notyet' ? null : +status;
       const msg = document.getElementById('repMsg'); msg.textContent = 'Enviando actualización…';
+      // "Ya llegó" / "Llegó hace X min": mueve de inmediato el camion simulado correspondiente.
+      if (status !== 'notyet') applyArrivalToSim(lineIdx, i, d, ageMin);
       const shared = await submitArrivalObservation({ li: lineIdx, i, d, status, ageMin, ts: Date.now(), observedAtMs: status === 'notyet' ? Date.now() : Date.now() - ageMin * 60000 });
-      if (viewIdx === 5) { renderView(); const m = document.getElementById('repMsg'); if (m) m.textContent = shared ? 'Actualización enviada. ¡Gracias!' : 'No se pudo enviar (sin conexión o error).'; }
+      if (viewIdx === 5) { renderView(); const m = document.getElementById('repMsg'); if (m) m.textContent = (status !== 'notyet' ? 'Camión ajustado en el mapa. ' : '') + (shared ? 'Actualización enviada. ¡Gracias!' : 'No se pudo enviar (sin conexión o error).'); }
     });
   }
 
@@ -706,7 +708,9 @@ function offsetFromReport(ln, r) {
 }
 // ---------- Reportes "ya llego": ajuste por camion + registro ----------
 // Un reporte SOLO corrige al camion al que corresponde (el que segun el horario esta mas cerca de ese evento), nunca a toda la linea.
-// - Si la diferencia con el horario es mayor a MAX_ADJ_MIN, el reporte se guarda en el registro pero NO mueve nada (puede ser falso o de otro camion).
+// - Los reportes de ESTE telefono (lo que tu confirmas) siempre mueven al camion mas cercano: tu observacion manda sobre el horario.
+// - Los reportes de OTROS usuarios solo se aplican si la diferencia con el horario es de MAX_ADJ_MIN o menos (pueden ser falsos o de otro camion);
+//   si no, se guardan en el registro pero NO mueven nada.
 // - La correccion se va diluyendo sola y el camion vuelve a su horario en FADE_MIN minutos.
 const MAX_ADJ_MIN = 8, FADE_MIN = 30, LOG_KEY = 'mr_reglog_v1';
 let regLog = [];
@@ -727,17 +731,20 @@ function markLog(r, applied, x, why) {
   if (!e) return;
   e.aplicado = applied; e.ajusteMin = Math.round(x * 10) / 10; e.motivo = why || ''; saveLog();
 }
+// ¿El reporte lo hizo este telefono?
+const isOwnReport = r => r.uid === 'local' || (!!online.uid && r.uid === online.uid);
 // Correccion (min) de cada camion de la linea. El resto de la simulacion sigue el horario observado.
 function busOffsets(ln) {
   const n = ln.nBuses, now = Date.now();
   if (!ln._bo) ln._bo = [];
   const r = reports[ln.id];
   if (r && ln.cycle) {
-    const key = [r.ts, r.i, r.d, r.left, ln.cycle, ln.T0, ln.T1, n].join('|');
+    const key = [r.ts, r.uid, r.i, r.d, r.left, ln.cycle, ln.T0, ln.T1, n].join('|');
     if (ln._sk !== key) {
       ln._sk = key;
       const m = offsetFromReport(ln, r);
-      if (m && isFinite(m.x) && m.k >= 0 && m.k < n && Math.abs(m.x) <= MAX_ADJ_MIN) { ln._bo[m.k] = { off: m.x, ts: r.ts }; markLog(r, true, m.x, 'camion ' + (m.k + 1)); }
+      const own = isOwnReport(r);
+      if (m && isFinite(m.x) && m.k >= 0 && m.k < n && (own || Math.abs(m.x) <= MAX_ADJ_MIN)) { ln._bo[m.k] = { off: m.x, ts: r.ts }; markLog(r, true, m.x, 'camion ' + (m.k + 1) + (own ? ' (reporte propio)' : '')); }
       else if (m) markLog(r, false, m.x, 'difiere ' + Math.round(Math.abs(m.x)) + ' min del horario (max ' + MAX_ADJ_MIN + ')');
       else markLog(r, false, 0, 'fuera del horario de servicio');
     }
@@ -777,6 +784,18 @@ function syncTo(li, i, d, left) {
   publishReport(r);
   loc.answer = { yes: d };
   refresh();
+}
+// Desde la pestana "Reportes": "Ya llego" / "Llego hace X min" tambien mueven el camion simulado.
+// ageMin = minutos desde que llego el camion. En una base se asume que acaba de llegar (le faltan ~DWELL min para salir en ese momento).
+function applyArrivalToSim(li, i, d, ageMin) {
+  const ln = LINES[li], last = ln.stops.length - 1;
+  const base = (i === 0 && d === 0) || (i === last && d === 1);
+  const r = { li, i, d, left: base ? Math.round(ln.dwell) : 0, ts: Date.now() - (ageMin || 0) * 60000, uid: online.uid || 'local' };
+  if (!consider(r)) return false;
+  ln._snap = true;
+  if (!ageMin) publishReport(r);
+  refresh();
+  return true;
 }
 
 // ---------- En linea (Firebase) ----------
