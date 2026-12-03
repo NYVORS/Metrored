@@ -6,6 +6,8 @@
 // - L1: se estima con la velocidad promedio real de L2. Frecuencia de 20 min.
 // - EN LINEA: cuando alguien confirma "ya llego" el reporte se guarda en Firebase (coleccion "reportes")
 //   y todos los telefonos ajustan los camiones simulados con el ultimo reporte de cada linea.
+// - HORARIO DE SERVICIO: de 6:00 a 21:00 (hora de Rioverde). La simulacion arranca a las 6:00 con el primer
+//   camion saliendo de la base; fuera de ese horario la app muestra "Fuera de servicio".
 // ============================================================
 
 const LINES = [
@@ -59,11 +61,42 @@ const REAL_T_REV = { L2: [43, 38, 34, 30, 28, 24, 22, 18, 16, 14, 9, 6, 5, 3, 0]
 const APP_VERSION = '3.2.0', UPDATE_REPO = 'lalexdc14-dotcom/Metrored', VER_KEY = 'mr_appver_v1';
 let SPEED = 300;           // m/min (se recalcula con la calibracion)
 
+// ---------- Horario de servicio ----------
+// El servicio va de 6:00 a 21:00, hora de Rioverde (America/Mexico_City), sin importar la zona horaria del telefono.
+// svcMin(ms) = minutos transcurridos desde las 6:00 de ese dia (negativo antes de abrir, >= SERVICE_LEN despues de cerrar).
+const SERVICE_START = 6 * 60, SERVICE_END = 21 * 60, SERVICE_LEN = SERVICE_END - SERVICE_START;
+let SVC_FMT = null;
+try { SVC_FMT = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Mexico_City', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }); } catch (e) {}
+function svcMin(ms) {
+  let h, m, s;
+  if (SVC_FMT) {
+    const p = SVC_FMT.formatToParts(new Date(ms)), g = t => +p.find(x => x.type === t).value;
+    h = g('hour') % 24; m = g('minute'); s = g('second');
+  } else { const d = new Date(ms); h = d.getHours(); m = d.getMinutes(); s = d.getSeconds(); }
+  return h * 60 + m + s / 60 + (ms % 1000) / 60000 - SERVICE_START;
+}
+function svc(ms) { const sm = svcMin(ms || Date.now()); return { sm, on: sm >= 0 && sm < SERVICE_LEN }; }
+function serviceNote() {
+  const sv = svc();
+  if (sv.on) return 'Servicio de 6:00 a 21:00.';
+  if (sv.sm < 0) {
+    const m = Math.ceil(-sv.sm), h = Math.floor(m / 60);
+    return 'Fuera de servicio. El MetroRed inicia a las 6:00 (en ' + (h ? h + ' h ' : '') + (m % 60) + ' min).';
+  }
+  return 'Fuera de servicio. El servicio termin\u00f3 a las 21:00 y reinicia ma\u00f1ana a las 6:00.';
+}
+// Fase del ciclo de un camion a partir de los minutos de servicio que lleva (p). Antes de salir espera en la base de
+// salida (hasta DWELL min antes); si falta mas, todavia no esta en la calle (null).
+function phaseOf(ln, p) {
+  if (p >= 0) return p % ln.cycle;
+  if (-p <= ln.dwell) return ln.cycle + p;
+  return null;
+}
+
 const STORE_KEY = 'mr_stops_v4', ROUTE_KEY = 'mr_route_v4_', FAV_KEY = 'mr_fav_v1', REP_KEY = 'mr_rep_v1';
 // Ultimo reporte "ya llego" de cada linea: { li, i, d, left, ts(ms), uid }. Viene de este telefono o de otros usuarios.
 // De el se calcula el ajuste de reloj de la linea (ver busOffsets).
 let reports = {};
-let serviceReports = [];
 let arrivalObservations = []; // observaciones comunitarias de llegada (UTC ms); no alteran la simulacion hasta validar la correspondencia de paradas
 
 // ---------- Configuracion de Firebase (la llave web no es secreta: la protegen las reglas de Firestore) ----------
@@ -244,16 +277,42 @@ function positionAtReverse(ln, minutes) {
 }
 
 // ---------- Simulacion (sustituir por datos reales) ----------
+// Solo hay camiones de 6:00 a 21:00. A las 6:00 sale el camion 1 de la base; los demas salen escalonados
+// (cada "headway" min) y esperan en la base hasta su hora. Fuera de horario no hay camiones.
 function fetchBuses() {
-  const out = [];
+  const out = [], sv = svc();
+  if (!sv.on) return out;
   LINES.forEach(ln => {
-    const now = Date.now() / 60000, off = busOffsets(ln);
-    for (let k = 0; k < ln.nBuses; k++) {
-      const phase = (((now + (off[k] || 0) - k * ln.headway) % ln.cycle) + ln.cycle) % ln.cycle;
-      out.push(busFromPhase(ln, k, phase));
-    }
+    if (!ln.cycle) return;
+    const off = busOffsets(ln), adv = ln._adv || (ln._adv = []), ph = [];
+    for (let k = 0; k < ln.nBuses; k++) ph[k] = phaseOf(ln, sv.sm + (off[k] || 0) + (adv[k] || 0) - k * ln.headway);
+    resolveBaseConflicts(ln, ph, adv);
+    for (let k = 0; k < ln.nBuses; k++) if (ph[k] !== null) out.push(busFromPhase(ln, k, ph[k]));
   });
   return out;
+}
+// Camion esperando en una base: base 1 = Tecnologico (final de la ida), base 0 = Llanitos (inicio). e = minutos que lleva ahi.
+function baseWait(ln, p) {
+  if (p === null) return null;
+  if (p >= ln.T0 && p < ln.T0 + ln.dwell) return { base: 1, e: p - ln.T0, leave: ln.T0 + ln.dwell };
+  const s = ln.T0 + ln.dwell + ln.T1;
+  return p >= s ? { base: 0, e: p - s, leave: ln.cycle } : null;
+}
+// Si llega un camion a una base donde ya espera otro, el que estaba sale (a los BASE_SWAP_MIN min de llegar el nuevo).
+// La salida se guarda en adv[k] (adelanto permanente de ese camion) para que no vuelva a la base en el siguiente ciclo de dibujo.
+function resolveBaseConflicts(ln, ph, adv) {
+  for (let base = 0; base < 2; base++) {
+    const list = [];
+    ph.forEach((p, k) => { const w = baseWait(ln, p); if (w && w.base === base) list.push({ k, p, w }); });
+    if (list.length < 2) continue;
+    list.sort((a, b) => a.w.e - b.w.e);              // el primero es el que llego al final: ese se queda
+    if (list[0].w.e < BASE_SWAP_MIN) continue;
+    for (let j = 1; j < list.length; j++) {
+      const { k, p, w } = list[j];
+      adv[k] = (adv[k] || 0) + (w.leave - p);
+      ph[k] = w.leave % ln.cycle;
+    }
+  }
 }
 function busFromPhase(ln, k, p) {
   const T0 = ln.T0, T1 = ln.T1, W = ln.dwell;
@@ -267,10 +326,12 @@ function busFromPhase(ln, k, p) {
 // Llegadas de cada camion a una parada (ordenadas).
 // here = el camion esta en la estacion. En las bases (Llanitos y Tecnologico) espera de 15 a 20 min antes de salir:
 // ahi board = es la base donde sube el pasajero y dep = minutos que le faltan para salir.
-function arrivals(ln, d, i, buses) {
+// Las llegadas que caerian despues de las 21:00 se descartan (skipClose = true las conserva, solo para calculos internos).
+function arrivals(ln, d, i, buses, skipClose) {
   const st = ln.stops[i], T0 = ln.T0, T1 = ln.T1, W = ln.dwell, c = ln.cycle, last = ln.stops.length - 1;
   const target = d === 0 ? st.t : T0 + W + st.rt;
   const boarding = (i === 0 && d === 0) || (i === last && d === 1);
+  const sm0 = skipClose ? -Infinity : svcMin(Date.now());
   return buses.filter(b => b.line === ln.id).map(b => {
     const p = b.phase, el = (((p - target) % c) + c) % c;
     let w = (((target - p) % c) + c) % c;
@@ -286,7 +347,7 @@ function arrivals(ln, d, i, buses) {
       text = (j - i <= 0 ? 'es la proxima parada' : 'a ' + (j - i) + ' paradas') + ' (viene de ' + ln.stops[Math.min(j + 1, last)].n + ')';
     }
     return { w, bus: b, here: inBase || (i !== 0 && i !== last && el < segDwell(ln, d, i)), inBase, board: inBase && boarding, dep, text };
-  }).sort((x, y) => x.w - y.w);
+  }).filter(a => skipClose || a.here || sm0 + a.w <= SERVICE_LEN).sort((x, y) => x.w - y.w);
 }
 // Minutos para los proximos camiones. En la base cuenta tambien el que esta esperando (w = minutos para que salga).
 const waits = (ln, d, i, buses) => arrivals(ln, d, i, buses).filter(a => !a.here || a.board).map(a => a.w);
@@ -304,7 +365,7 @@ function renderFav() {
   const ln = LINES[fav.l], st = ln.stops[fav.i];
   const w = waits(ln, fav.d, fav.i, state.buses)[0];
   const dest = fav.d === 0 ? ln.stops[ln.stops.length - 1].n : ln.stops[0].n;
-  const txt = w === undefined ? '\u2014' : (w <= 1 ? 'Llegando' : mins(w) + ' min');
+  const txt = !svc().on ? 'Cerrado' : w === undefined ? '\u2014' : (w <= 1 ? 'Llegando' : mins(w) + ' min');
   el.innerHTML = '<button class="favcard"><span>\u2b50 Mi parada</span><b>' + st.n + '</b><small>' + ln.short + ' \u2192 ' + dest + '</small><em>' + txt + '</em></button>';
   el.firstChild.onclick = () => { lineIdx = fav.l; dir = fav.d; selStop = fav.i; viewIdx = 0; clearBuses(); drawAll(); state.map.setView([st.lat, st.lng], 16); };
 }
@@ -345,6 +406,7 @@ function bindDirs(el) {
   el.querySelectorAll('.dir').forEach(b => b.onclick = () => { dir = +b.dataset.d; refresh(); renderView(); });
 }
 function etaText(arr) {
+  if (!svc().on) return '<div class="eta late"><b>\u2014</b><small>fuera de servicio</small></div>';
   const h = arr.find(x => x.here), n = arr.find(x => !x.here);
   if (h && h.board) return '<div class="eta here"><b>En la estaci\u00f3n</b><small>Sale ~' + inMin(h.dep) + '</small></div>';
   if (h) return '<div class="eta here"><b>En la estaci\u00f3n</b><small>' + h.bus.id + (n ? ' \u00b7 sig. ' + inMin(n.w) : '') + '</small></div>';
@@ -379,7 +441,8 @@ function renderView() {
   }
 
   else if (viewIdx === 1) {
-    el.innerHTML = '<div class="stops">' + buses.filter(b => b.line === ln.id).map(b => busCard(ln, b)).join('') + '</div>';
+    const lb = buses.filter(b => b.line === ln.id);
+    el.innerHTML = lb.length ? '<div class="stops">' + lb.map(b => busCard(ln, b)).join('') + '</div>' : '<p class="note">' + serviceNote() + '</p>';
   }
 
   else if (viewIdx === 2) {
@@ -401,40 +464,33 @@ function renderView() {
   else if (viewIdx === 3) {
     const i = Math.min(schedStop, ln.stops.length - 1);
     const opts = ln.stops.map((s, k) => '<option value="' + k + '"' + (k === i ? ' selected' : '') + '>' + s.n + '</option>').join('');
-    const w = waits(ln, dir, i, buses);
-    // Proximos camiones: los de este ciclo y los del siguiente (cada 20 min)
-    const list = [];
-    for (let r = 0; r < 2; r++) w.forEach(x => list.push(x + r * ln.cycle));
-    const next = list.sort((a, b) => a - b).slice(0, 6);
-    el.innerHTML = dirButtons() + '<label class="lab">Parada<select id="selS">' + opts + '</select></label>' +
-      '<div class="card"><b>Pr\u00f3ximos camiones en ' + ln.stops[i].n + '</b><ul class="times">' +
-      next.map(x => '<li><span>' + inMin(x) + '</span><small>en ' + mins(x) + ' min</small></li>').join('') + '</ul>' +
-      '<p class="note">Cada ~' + mins(ln.headway) + ' min</p></div>';
+    el.innerHTML = dirButtons() + '<label class="lab">Parada<select id="selS">' + opts + '</select></label><div id="schedBody"></div>';
     bindDirs(el);
-    document.getElementById('selS').onchange = e => { schedStop = +e.target.value; selStop = schedStop; renderView(); drawStatic(); };
+    document.getElementById('selS').onchange = e => { schedStop = +e.target.value; selStop = schedStop; updateSched(); drawStatic(); };
+    updateSched();
   }
 
   else if (viewIdx === 5) {
     const stopOpts = ln.stops.map((s, i) => '<option value="' + i + '">' + s.n + '</option>').join('');
-    const statusOptions = [['now','Ya llegó'],['1','Llegó hace 1 min'],['2','Llegó hace 2 min'],['5','Llegó hace 5 min'],['notyet','Todavía no']];
-    const recent = arrivalObservations.slice(0, 10).map(r => {
-      const when = new Date(r.observedAtMs || r.ts).toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit',timeZone:'America/Mexico_City'});
-      const label = r.status === 'notyet' ? 'Todavía no' : (r.ageMin ? 'Llegó hace ' + r.ageMin + ' min' : 'Ya llegó');
-      return '<div class="history-row"><b>' + label + '</b><small>' + r.line + ' · ' + LINES[r.li].stops[r.i].n + ' · ' + when + '</small></div>';
-    }).join('') || '<p class="note">Aún no hay actualizaciones recientes.</p>';
-    const learning = summarizeObservations();
+    const statusOptions = [['now', 'Ya llegó'], ['1', 'Llegó hace 1 min'], ['2', 'Llegó hace 2 min'], ['5', 'Llegó hace 5 min'], ['notyet', 'Todavía no']];
     el.innerHTML = '<div class="card report-card"><label>Parada<select id="repStop">' + stopOpts + '</select></label><label>Sentido<select id="repDir"><option value="0">Ida</option><option value="1">Vuelta</option></select></label>' +
       '<div class="report-buttons observation-buttons">' + statusOptions.map(x => '<button data-status="' + x[0] + '">' + x[1] + '</button>').join('') + '</div><p id="repMsg" class="note">Comparte una actualización rápida del MetroRed.</p></div>' +
-      '<h4>Actualizaciones recientes</h4><div id="communityReportList">' + recent + '</div>' +
-      '<div class="card learning-card"><b>Aprendizaje comunitario</b><p class="note">' + learning + '</p><small>Las observaciones se guardan con hora UTC y se muestran en hora local de San Luis Potosí. Los intervalos se analizan, pero aún no ajustan automáticamente la simulación porque la secuencia de paradas necesita validación.</small></div>';
+      '<h4>Actualizaciones recientes</h4><div id="communityReportList"></div>' +
+      '<div class="card learning-card"><b>Aprendizaje comunitario</b><p class="note" id="learnTxt"></p><small>Las observaciones se guardan con hora UTC y se muestran en hora local de San Luis Potosí. Los intervalos se analizan, pero aún no ajustan automáticamente la simulación porque la secuencia de paradas necesita validación.</small></div>';
     if (selStop !== null) document.getElementById('repStop').value = selStop;
     el.querySelectorAll('[data-status]').forEach(b => b.onclick = async () => {
-      const status = b.dataset.status, i = +document.getElementById('repStop').value, d = +document.getElementById('repDir').value;
+      const status = b.dataset.status, li = lineIdx, i = +document.getElementById('repStop').value, d = +document.getElementById('repDir').value;
       const ageMin = status === 'now' ? 0 : status === 'notyet' ? null : +status;
       const msg = document.getElementById('repMsg'); msg.textContent = 'Enviando actualización…';
-      const shared = await submitArrivalObservation({ li: lineIdx, i, d, status, ageMin, ts: Date.now(), observedAtMs: status === 'notyet' ? Date.now() : Date.now() - ageMin * 60000 });
-      if (viewIdx === 5) { renderView(); const m = document.getElementById('repMsg'); if (m) m.textContent = shared ? 'Actualización enviada. ¡Gracias!' : 'No se pudo enviar (sin conexión o error).'; }
+      // "Ya llegó" / "Llegó hace X min": mueve de inmediato el camion simulado correspondiente.
+      if (status !== 'notyet') applyArrivalToSim(li, i, d, ageMin);
+      const res = await submitArrivalObservation({ li, i, d, status, ageMin, ts: Date.now(), observedAtMs: status === 'notyet' ? Date.now() : Date.now() - ageMin * 60000 });
+      const m = document.getElementById('repMsg');
+      if (m) m.textContent = (status !== 'notyet' ? 'Camión ajustado en el mapa. ' : '') +
+        (res === 'sent' ? 'Actualización enviada. ¡Gracias!' : res === 'queued' ? 'Sin conexión: se guardó y se enviará al reconectar.' : 'No se pudo enviar. Intenta de nuevo.');
+      updateReports();
     });
+    updateReports();
   }
 
   else {
@@ -449,12 +505,29 @@ function renderView() {
   }
 }
 
+// Horarios: solo se repinta el recuadro de proximos camiones; el selector de parada no se reconstruye (se cerraba cada 5 s).
+function updateSched() {
+  const el = document.getElementById('schedBody');
+  if (!el) return;
+  const ln = LINES[lineIdx], i = Math.min(schedStop, ln.stops.length - 1), sv = svc();
+  const sel = document.getElementById('selS'); if (sel && +sel.value !== i) sel.value = i;
+  const w = waits(ln, dir, i, state.buses);
+  // Proximos camiones: los de este ciclo y los del siguiente, solo los que llegan antes de las 21:00
+  const list = [];
+  for (let r = 0; r < 2; r++) w.forEach(x => list.push(x + r * ln.cycle));
+  const next = sv.on ? list.filter(x => sv.sm + x <= SERVICE_LEN).sort((a, b) => a - b).slice(0, 6) : [];
+  const body = next.length
+    ? '<ul class="times">' + next.map(x => '<li><span>' + inMin(x) + '</span><small>en ' + mins(x) + ' min</small></li>').join('') + '</ul><p class="note">Cada ~' + mins(ln.headway) + ' min · Servicio de 6:00 a 21:00</p>'
+    : '<p class="note">' + (sv.on ? 'Ya no hay más camiones hoy. El servicio termina a las 21:00.' : serviceNote()) + '</p>';
+  el.innerHTML = '<div class="card"><b>Próximos camiones en ' + ln.stops[i].n + '</b>' + body + '</div>';
+}
+
 function updateTrip() {
   const el = document.getElementById('tripRes'); if (!el) return;
   const pl = trip.plan || { fromLine: lineIdx, fromStop: 0, toLine: lineIdx, toStop: LINES[lineIdx].stops.length - 1 };
   const LA = LINES[pl.fromLine], LB = LINES[pl.toLine], A = LA.stops[pl.fromStop], B = LB.stops[pl.toStop];
   if (!A || !B || (LA.id === LB.id && pl.fromStop === pl.toStop)) { el.innerHTML = '<p class="note">Selecciona dos paradas diferentes.</p>'; return; }
-  const traffic = (() => { const h = new Date().getHours(); return h >= 13 && h < 16 ? 1.15 : 1; })();
+  const traffic = (() => { const h = Math.floor((svcMin(Date.now()) + SERVICE_START) / 60); return h >= 13 && h < 16 ? 1.15 : 1; })();   // hora de Rioverde, no la del telefono
   // Tiempo por sentido: ida (hacia la ultima parada) usa t; vuelta usa rt (tiempos manuales independientes).
   const leg = (ln, i, j) => (j >= i ? ln.stops[j].t - ln.stops[i].t : ln.stops[j].rt - ln.stops[i].rt) * traffic;
   let best = null;
@@ -472,7 +545,7 @@ function updateTrip() {
   const walk = originDistance < 400 ? Math.ceil(originDistance / 75) : 0;
   const firstWait = LA.id === LB.id ? Math.max(0, waits(LA, pl.toStop > pl.fromStop ? 0 : 1, pl.fromStop, state.buses)[0] || 0) : 5;
   const total = best.minutes + walk + firstWait;
-  el.innerHTML = '<div class="card"><div class="stats"><div><b>' + km(best.distance) + ' km</b><small>distancia</small></div><div><b>' + mins(best.minutes) + ' min</b><small>en ruta</small></div><div><b>' + mins(total) + ' min</b><small>total</small></div></div><p><b>' + A.n + '</b> → <b>' + B.n + '</b></p><p class="note">' + best.path + '. Espera: ' + mins(firstWait) + ' min.' + (traffic > 1 ? ' Incluye margen por tr\u00e1fico.' : '') + (walk ? ' Caminata: ' + walk + ' min.' : '') + '</p></div>';
+  el.innerHTML = (svc().on ? '' : '<p class="note">' + serviceNote() + '</p>') + '<div class="card"><div class="stats"><div><b>' + km(best.distance) + ' km</b><small>distancia</small></div><div><b>' + mins(best.minutes) + ' min</b><small>en ruta</small></div><div><b>' + mins(total) + ' min</b><small>total</small></div></div><p><b>' + A.n + '</b> → <b>' + B.n + '</b></p><p class="note">' + best.path + '. Espera: ' + mins(firstWait) + ' min.' + (traffic > 1 ? ' Incluye margen por tr\u00e1fico.' : '') + (walk ? ' Caminata: ' + walk + ' min.' : '') + '</p></div>';
 }
 
 // Capa fija: linea y paradas
@@ -522,7 +595,7 @@ function refresh() {
   state.buses = fetchBuses();
   drawBuses(state.buses);
   renderFav(); renderNear(); renderNet();
-  if (viewIdx === 2) updateTrip(); else if (viewIdx !== 4 && viewIdx !== 5) renderView();
+  if (viewIdx === 2) updateTrip(); else if (viewIdx === 3) updateSched(); else if (viewIdx !== 4 && viewIdx !== 5) renderView();
 }
 function drawAll() { renderTabs(); drawStatic(); state.buses = fetchBuses(); drawBuses(state.buses); renderFav(); renderView(); renderNet(); }
 function fitLine() {
@@ -642,25 +715,30 @@ function updateNear() {
 // Un reporte dice: en el momento ts el camion estaba en la parada i, sentido d (en una base: le faltaban "left" min para salir).
 // Con el se calcula cuanto hay que adelantar el reloj de la linea para que un camion simulado coincida con ese hecho.
 // Se calcula sobre el reloj "crudo" (sin ajustes) y por eso todos los telefonos llegan al mismo resultado.
+// Un reporte hecho fuera del horario de servicio (6:00 a 21:00) no corresponde a ningun camion: devuelve null.
 function offsetFromReport(ln, r) {
-  const last = ln.stops.length - 1, c = ln.cycle, at = r.ts / 60000;
+  const last = ln.stops.length - 1, c = ln.cycle, sm = svcMin(r.ts);
+  if (sm < 0 || sm >= SERVICE_LEN) return null;
   const phases = [];
-  for (let k = 0; k < ln.nBuses; k++) phases.push((((at - k * ln.headway) % c) + c) % c);
+  for (let k = 0; k < ln.nBuses; k++) { const ph = phaseOf(ln, sm - k * ln.headway); if (ph !== null) phases.push({ k, p: ph }); }
+  if (!phases.length) return null;
   const base = (r.i === 0 && r.d === 0) || (r.i === last && r.d === 1);
   if (base) {
     const target = r.d === 0 ? c - r.left : ln.T0 + ln.dwell - r.left;   // fase en que el camion espera en la base con "left" min por salir
-    return phases.map((p, k) => { let x = (target - p) % c; if (x > c / 2) x -= c; if (x < -c / 2) x += c; return { k, x }; })
+    return phases.map(({ k, p }) => { let x = (target - p) % c; if (x > c / 2) x -= c; if (x < -c / 2) x += c; return { k, x }; })
       .reduce((m, o) => Math.abs(o.x) < Math.abs(m.x) ? o : m);
   }
-  const buses = phases.map((p, k) => busFromPhase(ln, k, p));
-  return arrivals(ln, r.d, r.i, buses).map(a => ({ k: parseInt(a.bus.id.split('-').pop(), 10) - 1, x: a.w > c / 2 ? a.w - c : a.w }))
-    .reduce((m, o) => Math.abs(o.x) < Math.abs(m.x) ? o : m);
+  const buses = phases.map(({ k, p }) => busFromPhase(ln, k, p));
+  const cands = arrivals(ln, r.d, r.i, buses, true).map(a => ({ k: parseInt(a.bus.id.split('-').pop(), 10) - 1, x: a.w > c / 2 ? a.w - c : a.w }));
+  return cands.length ? cands.reduce((m, o) => Math.abs(o.x) < Math.abs(m.x) ? o : m) : null;
 }
 // ---------- Reportes "ya llego": ajuste por camion + registro ----------
 // Un reporte SOLO corrige al camion al que corresponde (el que segun el horario esta mas cerca de ese evento), nunca a toda la linea.
-// - Si la diferencia con el horario es mayor a MAX_ADJ_MIN, el reporte se guarda en el registro pero NO mueve nada (puede ser falso o de otro camion).
+// - Los reportes de ESTE telefono (lo que tu confirmas) siempre mueven al camion mas cercano: tu observacion manda sobre el horario.
+// - Los reportes de OTROS usuarios solo se aplican si la diferencia con el horario es de MAX_ADJ_MIN o menos (pueden ser falsos o de otro camion);
+//   si no, se guardan en el registro pero NO mueven nada.
 // - La correccion se va diluyendo sola y el camion vuelve a su horario en FADE_MIN minutos.
-const MAX_ADJ_MIN = 8, FADE_MIN = 30, LOG_KEY = 'mr_reglog_v1';
+const MAX_ADJ_MIN = 8, FADE_MIN = 30, LOG_KEY = 'mr_reglog_v1', BASE_SWAP_MIN = 0.5;
 let regLog = [];
 try { regLog = JSON.parse(localStorage.getItem(LOG_KEY) || '[]') || []; } catch (e) { regLog = []; }
 const saveLog = () => { try { localStorage.setItem(LOG_KEY, JSON.stringify(regLog.slice(-200))); } catch (e) {} };
@@ -679,18 +757,22 @@ function markLog(r, applied, x, why) {
   if (!e) return;
   e.aplicado = applied; e.ajusteMin = Math.round(x * 10) / 10; e.motivo = why || ''; saveLog();
 }
+// ¿El reporte lo hizo este telefono?
+const isOwnReport = r => r.uid === 'local' || (!!online.uid && r.uid === online.uid);
 // Correccion (min) de cada camion de la linea. El resto de la simulacion sigue el horario observado.
 function busOffsets(ln) {
   const n = ln.nBuses, now = Date.now();
   if (!ln._bo) ln._bo = [];
   const r = reports[ln.id];
   if (r && ln.cycle) {
-    const key = [r.ts, r.i, r.d, r.left, ln.cycle, ln.T0, ln.T1, n].join('|');
+    const key = [r.ts, r.uid, r.i, r.d, r.left, ln.cycle, ln.T0, ln.T1, n].join('|');
     if (ln._sk !== key) {
       ln._sk = key;
       const m = offsetFromReport(ln, r);
-      if (m && isFinite(m.x) && m.k >= 0 && m.k < n && Math.abs(m.x) <= MAX_ADJ_MIN) { ln._bo[m.k] = { off: m.x, ts: r.ts }; markLog(r, true, m.x, 'camion ' + (m.k + 1)); }
+      const own = isOwnReport(r);
+      if (m && isFinite(m.x) && m.k >= 0 && m.k < n && (own || Math.abs(m.x) <= MAX_ADJ_MIN)) { ln._bo[m.k] = { off: m.x, ts: r.ts }; (ln._adv || (ln._adv = []))[m.k] = 0; markLog(r, true, m.x, 'camion ' + (m.k + 1) + (own ? ' (reporte propio)' : '')); }
       else if (m) markLog(r, false, m.x, 'difiere ' + Math.round(Math.abs(m.x)) + ' min del horario (max ' + MAX_ADJ_MIN + ')');
+      else markLog(r, false, 0, 'fuera del horario de servicio');
     }
   }
   // Las correcciones se aplican de forma gradual (hasta 15 s de horario por segundo) para que el camion se deslice y no "salte".
@@ -698,7 +780,7 @@ function busOffsets(ln) {
   if (!ln._sb) ln._sb = [];
   const dt = ln._st ? Math.max(0, (now - ln._st) / 1000) : 0, step = 0.25 * dt, out = [];
   for (let k = 0; k < n; k++) {
-    const bo = ln._bo[k], tgt = bo ? bo.off * Math.max(0, 1 - (now - bo.ts) / (FADE_MIN * 60000)) : 0;
+    const bo = ln._bo[k], tgt = bo ? bo.off * Math.max(0, 1 - (now - bo.ts) / (Math.max(FADE_MIN, 2 * Math.abs(bo.off)) * 60000)) : 0;   // pendiente maxima 0.5: nunca retrocede
     let cur = ln._sb[k];
     if (cur === undefined || ln._snap || dt > 30) cur = tgt;
     else { const diff = tgt - cur; cur += Math.abs(diff) <= step ? diff : Math.sign(diff) * step; }
@@ -729,18 +811,39 @@ function syncTo(li, i, d, left) {
   loc.answer = { yes: d };
   refresh();
 }
+// Desde la pestana "Reportes": "Ya llego" / "Llego hace X min" tambien mueven el camion simulado.
+// ageMin = minutos desde que llego el camion. En una base se asume que acaba de llegar (le faltan ~DWELL min para salir en ese momento).
+function applyArrivalToSim(li, i, d, ageMin) {
+  const ln = LINES[li], last = ln.stops.length - 1;
+  const base = (i === 0 && d === 0) || (i === last && d === 1);
+  const r = { li, i, d, left: base ? Math.round(ln.dwell) : 0, ts: Date.now() - (ageMin || 0) * 60000, uid: online.uid || 'local' };
+  if (!consider(r)) return false;
+  ln._snap = true;
+  if (!ageMin) publishReport(r);
+  refresh();
+  return true;
+}
 
 // ---------- En linea (Firebase) ----------
-const online = { state: 'connecting', err: null, busy: false, db: null, uid: null, unsub: null, rt: null, last: {} };
+// state: 'connecting' | 'ok' (datos en vivo del servidor) | 'offline' (sin red) | 'error'.
+// Sin conexion la app sigue con el horario simulado; lo que reportes se guarda en el telefono y se envia al reconectar.
+const online = { state: navigator.onLine === false ? 'offline' : 'connecting', err: null, busy: false, db: null, uid: null, unsub: null, last: {}, first: true };
+const Q_KEY = 'mr_queue_v1', OBS_KEY = 'mr_arrival_observations_v1', ARRIVAL_MAX_AGE = 5 * 60000, SEND_TIMEOUT = 8000;
+let localObs = [], serverObs = [];
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no({ code: 'timeout' }), ms))]);
 function loadScript(src) {
   return new Promise((ok, no) => {
     const s = document.createElement('script');
-    s.src = src; s.onload = ok; s.onerror = () => no({ code: 'sin-red' });
+    const t = setTimeout(() => { s.remove(); no({ code: 'timeout' }); }, 15000);
+    s.src = src;
+    s.onload = () => { clearTimeout(t); ok(); };
+    s.onerror = () => { clearTimeout(t); s.remove(); no({ code: 'sin-red' }); };
     document.head.appendChild(s);
   });
 }
 async function initOnline() {
   if (online.busy || online.state === 'ok') return;
+  if (navigator.onLine === false) { online.state = 'offline'; renderNet(); return; }
   online.busy = true; online.state = 'connecting'; online.err = null; renderNet();
   try {
     if (typeof firebase === 'undefined') await loadScript(FB_CDN + 'app-compat.js');
@@ -751,7 +854,7 @@ async function initOnline() {
       online.db = firebase.firestore();
       try { online.db.settings({ experimentalAutoDetectLongPolling: true, merge: true }); } catch (e) {}
     }
-    const cred = await firebase.auth().signInAnonymously();
+    const cred = await withTimeout(firebase.auth().signInAnonymously(), 15000);
     online.uid = cred.user.uid;
     listenReports();
   } catch (e) {
@@ -759,60 +862,111 @@ async function initOnline() {
   }
   online.busy = false;
   renderNet();
-  if (online.state === 'error') retryOnline();
 }
-function retryOnline() { clearTimeout(online.rt); online.rt = setTimeout(() => { if (online.state === 'error') initOnline(); }, 30000); }
+// Cada 20 s (y al volver la red): si no hay datos en vivo, reintenta; si los hay, envia lo pendiente.
+function watchOnline() {
+  if (navigator.onLine === false) { if (online.state !== 'offline') { online.state = 'offline'; renderNet(); } return; }
+  if (online.state === 'ok') { qFlush(); return; }
+  if (online.busy) return;
+  if (online.db && online.uid) { online.state = 'connecting'; listenReports(); } else initOnline();
+  renderNet();
+}
 function listenReports() {
   if (online.unsub) { online.unsub(); online.unsub = null; }
+  online.first = true;
   const cutoff = firebase.firestore.Timestamp.fromMillis(Date.now() - 3 * 3600000);
-  online.unsub = online.db.collection('reportes').where('ts', '>', cutoff).orderBy('ts', 'desc').limit(150).onSnapshot(snap => {
-    if (!snap.metadata.fromCache) { online.state = 'ok'; online.err = null; }
-    let changed = false;
-    serviceReports = [];
-    arrivalObservations = [];
+  online.unsub = online.db.collection('reportes').where('ts', '>', cutoff).orderBy('ts', 'desc').limit(150).onSnapshot({ includeMetadataChanges: true }, snap => {
+    const live = !snap.metadata.fromCache, was = online.state;
+    if (live) { online.state = 'ok'; online.err = null; }
+    else if (online.state === 'ok') online.state = navigator.onLine === false ? 'offline' : 'connecting';
+    // Cambios solo de metadatos (conexion / sin conexion): no se reprocesan los documentos.
+    if (!snap.docChanges().length && !online.first) {
+      if (was !== online.state) renderNet();
+      if (live && was !== 'ok') qFlush();
+      return;
+    }
+    online.first = false;
+    const obs = []; let changed = false;
     snap.forEach(doc => {
       const x = doc.data({ serverTimestamps: 'estimate' });
       if (!x || !x.ts || !x.ts.toMillis) return;
       const li = LINES.findIndex(l => l.id === x.linea), ts = x.ts.toMillis();
-      if (li < 0 || ts > Date.now() + 300000 || x.parada < 0 || x.parada >= LINES[li].stops.length) return;
+      if (li < 0 || ts > Date.now() + 300000 || !(x.parada >= 0 && x.parada < LINES[li].stops.length)) return;
       if (x.tipo === 'observacion_llegada') {
-        const observedAtMs = Number(x.observedAtMs) || ts;
-        arrivalObservations.push({ li, line: LINES[li].short, i: x.parada, d: x.sentido, status: x.estado || 'now', ageMin: Number.isFinite(x.ageMin) ? x.ageMin : 0, ts, observedAtMs, uid: x.uid || '?' });
-        return;
-      }
-      if (x.tipo && ['full','delay','noshow'].includes(x.tipo)) { serviceReports.push({type:x.tipo,li,line:LINES[li].short,i:x.parada,d:x.sentido,ts,uid:x.uid||'?'}); return; }
-      if (x.tipo === 'arrival' && consider({ li, i: x.parada, d: x.sentido, left: x.left || 0, ts, uid: x.uid || '?' })) changed = true;
+        obs.push({ li, line: LINES[li].short, i: x.parada, d: x.sentido, status: x.estado || 'now', ageMin: Number.isFinite(x.ageMin) ? x.ageMin : 0, ts, observedAtMs: Number(x.observedAtMs) || ts, uid: x.uid || '?' });
+      } else if (x.tipo === 'arrival' && consider({ li, i: x.parada, d: x.sentido, left: x.left || 0, ts, uid: x.uid || '?' })) changed = true;
     });
-    if (changed) refresh(); else { renderNet(); if (viewIdx === 5) renderView(); }
-    if (viewIdx === 5) renderView();
+    serverObs = obs; mergeObs();
+    if (live && was !== 'ok') qFlush();
+    if (changed) refresh(); else renderNet();
+    if (viewIdx === 5) updateReports();
   }, err => {
     online.state = 'error'; online.err = err.code || 'error';
     if (online.unsub) { online.unsub(); online.unsub = null; }
-    renderNet(); retryOnline();
+    renderNet();
   });
 }
+
+// ---------- Envio con cola (funciona sin conexion) ----------
+// Un reporte se manda solo si hay datos en vivo; si no, queda guardado en el telefono y sale al reconectar.
+// Los "ya llego" no se reenvian si pasaron mas de 5 min: el servidor pondria la hora de envio y parecerian recientes.
+const ready = () => !!(online.db && online.uid && window.firebase && online.state === 'ok' && navigator.onLine !== false);
+const qGet = () => { try { return JSON.parse(localStorage.getItem(Q_KEY) || '[]') || []; } catch (e) { return []; } };
+const qSet = a => { try { localStorage.setItem(Q_KEY, JSON.stringify(a.slice(-40))); } catch (e) {} };
+function docOf(it) {
+  const base = { linea: LINES[it.li].id, sentido: it.d, parada: it.i, ts: firebase.firestore.FieldValue.serverTimestamp(), expiresAt: firebase.firestore.Timestamp.fromMillis(Date.now() + 3 * 3600000), uid: online.uid };
+  return it.k === 'arrival' ? { ...base, tipo: 'arrival', left: it.left }
+    : { ...base, tipo: 'observacion_llegada', estado: it.status, ageMin: it.ageMin, observedAtMs: it.observedAtMs };
+}
+const sendItem = it => withTimeout(online.db.collection('reportes').add(docOf(it)), SEND_TIMEOUT);
+// Devuelve 'sent' | 'queued' | 'fail'. Si el envio se agota, Firestore lo conserva en memoria y lo manda solo al reconectar.
+async function submitItem(it) {
+  if (!ready()) { qSet(qGet().concat(it)); renderNet(); return 'queued'; }
+  try { await sendItem(it); return 'sent'; }
+  catch (e) { if (e && e.code === 'timeout') return 'queued'; online.err = (e && e.code) || 'error'; return 'fail'; }
+}
+async function qFlush() {
+  if (!ready() || qFlush.busy) return;
+  const a = qGet(); if (!a.length) return;
+  qFlush.busy = true; qSet([]);
+  const keep = [];
+  for (const it of a) {
+    if (it.k === 'arrival' && Date.now() - it.at > ARRIVAL_MAX_AGE) continue;
+    try { await sendItem(it); } catch (e) { if (e && e.code === 'unavailable') keep.push(it); }
+  }
+  qFlush.busy = false;
+  if (keep.length) qSet(keep.concat(qGet()));
+  renderNet();
+}
 function publishReport(r) {
-  if (!online.db || !online.uid || !window.firebase) return;
   const key = r.li + '|' + r.i + '|' + r.d;
   if (online.last[key] && r.ts - online.last[key] < 20000) return;   // evita doble toque
   online.last[key] = r.ts;
-  online.db.collection('reportes').add({
-    tipo: 'arrival', linea: LINES[r.li].id, sentido: r.d, parada: r.i, left: r.left,
-    ts: firebase.firestore.FieldValue.serverTimestamp(), expiresAt: firebase.firestore.Timestamp.fromMillis(Date.now() + 3 * 3600000), uid: online.uid,
-  }).catch(e => { online.state = 'error'; online.err = (e && e.code) || 'error'; renderNet(); retryOnline(); });
+  submitItem({ k: 'arrival', li: r.li, i: r.i, d: r.d, left: r.left, at: r.ts });
+}
+
+// ---------- Actualizaciones de la comunidad (pestana Reportes) ----------
+const saveLocalObs = () => { try { localStorage.setItem(OBS_KEY, JSON.stringify(localObs.slice(0, 100))); } catch (e) {} };
+// Une lo del servidor con lo guardado en este telefono (sin duplicar) para que tus reportes se vean aun sin conexion.
+function mergeObs() {
+  const seen = new Set(), out = [];
+  serverObs.concat(localObs).forEach(o => {
+    const k = [o.li, o.i, o.d, o.observedAtMs].join('|');
+    if (!seen.has(k)) { seen.add(k); out.push(o); }
+  });
+  arrivalObservations = out.sort((a, b) => b.ts - a.ts).slice(0, 150);
 }
 function submitArrivalObservation(r) {
-  const observation = { ...r, line: LINES[r.li].short, uid: online.uid || 'local' };
-  try { const arr = JSON.parse(localStorage.getItem('mr_arrival_observations_v1') || '[]'); arr.push(observation); localStorage.setItem('mr_arrival_observations_v1', JSON.stringify(arr.slice(-100))); } catch (e) {}
-  if (!online.db || !online.uid || !window.firebase) return Promise.resolve(false);
-  return online.db.collection('reportes').add({ tipo: 'observacion_llegada', linea: LINES[r.li].id, sentido: r.d, parada: r.i, estado: r.status, ageMin: r.ageMin, observedAtMs: r.observedAtMs, ts: firebase.firestore.FieldValue.serverTimestamp(), expiresAt: firebase.firestore.Timestamp.fromMillis(Date.now() + 3 * 3600000), uid: online.uid })
-    .then(() => true).catch(e => { online.err = e.code || 'error'; renderNet(); retryOnline(); return false; });
+  localObs.unshift({ ...r, line: LINES[r.li].short, uid: online.uid || 'local' });
+  localObs = localObs.slice(0, 100); saveLocalObs(); mergeObs();
+  return submitItem({ k: 'obs', li: r.li, i: r.i, d: r.d, status: r.status, ageMin: r.ageMin, observedAtMs: r.observedAtMs, at: Date.now() });
 }
 function loadLocalArrivalObservations() {
   try {
-    const arr = JSON.parse(localStorage.getItem('mr_arrival_observations_v1') || '[]');
-    arrivalObservations = arr.filter(r => r && r.li >= 0 && r.li < LINES.length && r.i >= 0 && r.i < LINES[r.li].stops.length && r.ts > Date.now() - 3 * 3600000).sort((a,b) => b.ts-a.ts).slice(0,100);
-  } catch (e) { arrivalObservations = []; }
+    const arr = JSON.parse(localStorage.getItem(OBS_KEY) || '[]');
+    localObs = arr.filter(r => r && r.li >= 0 && r.li < LINES.length && r.i >= 0 && r.i < LINES[r.li].stops.length && r.ts > Date.now() - 3 * 3600000).sort((a, b) => b.ts - a.ts).slice(0, 100);
+  } catch (e) { localObs = []; }
+  mergeObs();
 }
 function summarizeObservations() {
   const valid = arrivalObservations.filter(r => r.status !== 'notyet' && Number.isFinite(r.observedAtMs)).slice(0, 150);
@@ -820,39 +974,54 @@ function summarizeObservations() {
   valid.forEach(r => { const key = r.li + '|' + r.d + '|' + r.uid; if (!byUserLineDir.has(key)) byUserLineDir.set(key, []); byUserLineDir.get(key).push(r); });
   const intervals = [];
   byUserLineDir.forEach(list => {
-    list.sort((a,b) => a.observedAtMs - b.observedAtMs);
-    for (let j=1;j<list.length;j++) {
-      const a=list[j-1], b=list[j], dt=(b.observedAtMs-a.observedAtMs)/60000;
+    list.sort((a, b) => a.observedAtMs - b.observedAtMs);
+    for (let j = 1; j < list.length; j++) {
+      const a = list[j - 1], b = list[j], dt = (b.observedAtMs - a.observedAtMs) / 60000;
       const adjacent = a.d === 0 ? b.i === a.i + 1 : b.i === a.i - 1;
-      if (a.i !== b.i && adjacent && dt >= 0.5 && dt <= 25) intervals.push({li:a.li,from:a.i,to:b.i,minutes:dt});
+      if (a.i !== b.i && adjacent && dt >= 0.5 && dt <= 25) intervals.push({ li: a.li, from: a.i, to: b.i, minutes: dt });
     }
   });
   if (!valid.length) return 'Sin observaciones de llegada suficientes para estimar intervalos.';
-  const pairs = new Map(); intervals.forEach(x => { const k=x.li+'|'+Math.min(x.from,x.to)+'|'+Math.max(x.from,x.to); if(!pairs.has(k))pairs.set(k,[]);pairs.get(k).push(x.minutes); });
-  const median = values => { const a=values.slice().sort((x,y)=>x-y), m=Math.floor(a.length/2); return a.length%2?a[m]:(a[m-1]+a[m])/2; };
-  const trained = [...pairs.entries()].filter(([,a])=>a.length>=3).map(([key,a])=>{const [li,lo,hi]=key.split('|').map(Number); return {li,lo,hi,n:a.length,med:median(a)};});
-  const summary = trained.slice(0,4).map(x => LINES[x.li].stops[x.lo].n+' ↔ '+LINES[x.li].stops[x.hi].n+': mediana '+x.med.toFixed(1)+' min ('+x.n+' muestras)').join(' · ');
-  return valid.length + ' observaciones recientes; ' + intervals.length + ' intervalos válidos detectados. ' + trained.length + ' segmentos tienen al menos 3 muestras y cuentan con mediana robusta.' + (summary ? ' Muestras: '+summary+'.' : '') + ' Estos resultados son experimentales y todavía no cambian la ETA automáticamente.';
+  const pairs = new Map(); intervals.forEach(x => { const k = x.li + '|' + Math.min(x.from, x.to) + '|' + Math.max(x.from, x.to); if (!pairs.has(k)) pairs.set(k, []); pairs.get(k).push(x.minutes); });
+  const median = values => { const a = values.slice().sort((x, y) => x - y), m = Math.floor(a.length / 2); return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
+  const trained = [...pairs.entries()].filter(([, a]) => a.length >= 3).map(([key, a]) => { const [li, lo, hi] = key.split('|').map(Number); return { li, lo, hi, n: a.length, med: median(a) }; });
+  const summary = trained.slice(0, 4).map(x => LINES[x.li].stops[x.lo].n + ' ↔ ' + LINES[x.li].stops[x.hi].n + ': mediana ' + x.med.toFixed(1) + ' min (' + x.n + ' muestras)').join(' · ');
+  return valid.length + ' observaciones recientes; ' + intervals.length + ' intervalos válidos detectados. ' + trained.length + ' segmentos tienen al menos 3 muestras y cuentan con mediana robusta.' + (summary ? ' Muestras: ' + summary + '.' : '') + ' Estos resultados son experimentales y todavía no cambian la ETA automáticamente.';
+}
+// Solo repinta la lista y el texto de aprendizaje: el formulario (parada, sentido) no se toca.
+function updateReports() {
+  const box = document.getElementById('communityReportList');
+  if (!box) return;
+  box.innerHTML = arrivalObservations.slice(0, 10).map(r => {
+    const when = new Date(r.observedAtMs || r.ts).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Mexico_City' });
+    const label = r.status === 'notyet' ? 'Todavía no' : (r.ageMin ? 'Llegó hace ' + r.ageMin + ' min' : 'Ya llegó');
+    return '<div class="history-row"><b>' + label + '</b><small>' + r.line + ' · ' + LINES[r.li].stops[r.i].n + ' · ' + when + '</small></div>';
+  }).join('') || '<p class="note">Aún no hay actualizaciones recientes.</p>';
+  const t = document.getElementById('learnTxt'); if (t) t.textContent = summarizeObservations();
 }
 
-// Linea de estado bajo el mapa: dice si hay conexion y que tan reciente es el ultimo reporte de la linea que se ve.
-function submitServiceReport(r) {
-  try { const arr=JSON.parse(localStorage.getItem('mr_service_reports_v1')||'[]');arr.push({...r});localStorage.setItem('mr_service_reports_v1',JSON.stringify(arr.slice(-50))); } catch(e) {}
-  if(!online.db||!online.uid)return Promise.resolve(false);
-  return online.db.collection('reportes').add({tipo:r.type,linea:LINES[r.li].id,sentido:r.d,parada:r.i,left:0,ts:firebase.firestore.FieldValue.serverTimestamp(),expiresAt:firebase.firestore.Timestamp.fromMillis(Date.now()+3*3600000),uid:online.uid}).then(()=>true).catch(e=>{online.err=e.code||'error';renderNet();retryOnline();return false;});
-}
+// Linea de estado bajo el mapa: conexion y que tan reciente es el ultimo reporte de la linea que se ve.
 function renderNet() {
   const el = document.getElementById('net');
   if (!el) return;
-  const ln = LINES[lineIdx], r = reports[ln.id];
-  const dot = online.state === 'ok' ? '🟢' : online.state === 'connecting' ? '🟡' : '⚪';
-  const st = online.state === 'ok' ? 'En línea' : online.state === 'connecting' ? 'Conectando…' : 'Sin conexión';
+  const ln = LINES[lineIdx], r = reports[ln.id], sv = svc(), s = online.state, up = s === 'ok';
+  const dot = !sv.on ? '🔴' : up ? '🟢' : s === 'connecting' ? '🟡' : '⚪';
+  const st = !sv.on ? 'Fuera de servicio' : up ? 'En línea' : s === 'connecting' ? 'Conectando…' : 'Sin conexión';
   let info = 'Sin reportes recientes';
   if (r) {
     const age = Math.max(0, (Date.now() - r.ts) / 60000);
     info = (age <= STALE_MIN ? 'Confirmado ' : 'Último reporte ') + (age < 1 ? 'hace un momento' : 'hace ' + mins(age) + ' min') + ' · ' + ln.stops[r.i].n;
   }
-  el.innerHTML = '<div class="netbar ' + online.state + '"><span>' + dot + ' ' + st + '</span><small>' + info + '</small></div>';
+  if (sv.on && !up) info = 'Horario simulado · ' + info;
+  const pend = qGet().length;
+  if (pend) info += ' · ' + pend + ' por enviar';
+  if (!sv.on) {
+    const m = Math.ceil(-sv.sm), h = Math.floor(m / 60);
+    info = sv.sm < 0 ? 'Inicia a las 6:00 (en ' + (h ? h + ' h ' : '') + (m % 60) + ' min)' : 'Terminó a las 21:00 · Reinicia mañana 6:00';
+  }
+  const closedStyle = sv.on ? '' : ' style="background:#fdecea;color:#8a1f11"';
+  const closedSmall = sv.on ? '' : ' style="color:#8a1f11"';
+  el.innerHTML = '<div class="netbar ' + (s === 'offline' ? 'error' : s) + '"' + closedStyle + '><span>' + dot + ' ' + st + '</span><small' + closedSmall + '>' + info + '</small></div>';
 }
 function renderNear() {
   const el = document.getElementById('near');
@@ -876,7 +1045,8 @@ function renderNear() {
     return a ? '<div class="nrow"><span>' + lab(d) + '<small>' + a.bus.id + ' \u00b7 ' + (base ? 'sale' : 'llega') + ' a las ' + inMin(a.w) + '</small></span><b class="cd" data-ts="' + (Date.now() + a.w * 60000) + '"></b></div>' : '';
   }).join('');
   let html;
-  if (n.d > 250) html = head + '<p class="nq">A\u00fan no est\u00e1s en la parada. Si sales ahora, el siguiente MetroRed pasa en:</p>' + rows();
+  if (!svc().on) html = head + '<div class="nhere" style="background:#fdecea;color:#8a1f11">\u26d4 Fuera de servicio</div><p class="nq">' + serviceNote() + '</p>';
+  else if (n.d > 250) html = head + '<p class="nq">A\u00fan no est\u00e1s en la parada. Si sales ahora, el siguiente MetroRed pasa en:</p>' + rows();
   else if (loc.answer && loc.answer.ask !== undefined) {
     // Ya esta en la base: se pregunta hace cuanto llego para no hacerlo salir de inmediato.
     const W = Math.round(ln.dwell);
@@ -929,8 +1099,16 @@ function announceUpdate() {
   } catch (e) {}
 }
 // Busca el ultimo release en GitHub; si es mas nuevo, muestra un aviso con boton para descargar el APK.
+// Pide al service worker que busque una version nueva de la app (como maximo cada 10 min).
+function swUpdate() {
+  const now = Date.now();
+  if (!('serviceWorker' in navigator) || now - (swUpdate.t || 0) < 600000) return;
+  swUpdate.t = now;
+  navigator.serviceWorker.getRegistration().then(r => r && r.update()).catch(() => {});
+}
 async function checkUpdate() {
-  if (!UPDATE_REPO || !navigator.onLine) return;
+  if (!UPDATE_REPO || !navigator.onLine || Date.now() - (checkUpdate.t || 0) < 1800000) return;
+  checkUpdate.t = Date.now();
   try {
     const r = await fetch('https://api.github.com/repos/' + UPDATE_REPO + '/releases/latest', { headers: { Accept: 'application/vnd.github+json' } });
     if (!r.ok) return;
@@ -998,10 +1176,12 @@ function init() {
   setInterval(refresh, 5000);
   // Los iconos avanzan cada segundo (la lista y las ETA se siguen redibujando cada 5 s).
   setInterval(() => { if (!document.hidden && state.map) { state.buses = fetchBuses(); drawBuses(state.buses); } }, 1000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { refresh(); swUpdate(); } });
   initOnline();
   announceUpdate(); checkUpdate();
-  window.addEventListener('online', () => { if (online.state !== 'ok') initOnline(); });
+  window.addEventListener('online', () => { watchOnline(); swUpdate(); checkUpdate(); });
+  window.addEventListener('offline', () => { if (online.state !== 'offline') { online.state = 'offline'; renderNet(); } });
+  setInterval(watchOnline, 20000);
 }
 
 init();
