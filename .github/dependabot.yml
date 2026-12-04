@@ -1,0 +1,14 @@
+# Se guarda en el repositorio como: .github/dependabot.yml
+# GitHub revisa cada semana las dependencias (npm: Capacitor, etc.) y las acciones del workflow,
+# y abre un aviso/PR cuando hay una version con vulnerabilidades corregidas.
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
