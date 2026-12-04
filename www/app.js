@@ -64,7 +64,7 @@ const REAL_T_REV = { L2: [43, 38, 34, 30, 28, 24, 22, 18, 16, 14, 9, 6, 5, 3, 0]
 // ---------- Actualizaciones (aviso dentro de la app) ----------
 // Sube APP_VERSION en cada release de GitHub (mismo numero que la etiqueta del release, ej. v3.2.0).
 // UPDATE_REPO = 'usuario/repositorio' (publico). Si queda vacio, no se busca nada.
-const APP_VERSION = '3.2.0', UPDATE_REPO = 'lalexdc14-dotcom/Metrored', VER_KEY = 'mr_appver_v1';
+const APP_VERSION = '3.2.0', UPDATE_REPO = 'NYVORS/Metrored', VER_KEY = 'mr_appver_v1';
 let SPEED = 300;           // m/min (se recalcula con la calibracion)
 
 // ---------- Horario de servicio ----------
