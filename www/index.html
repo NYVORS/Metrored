@@ -6,6 +6,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#064d2e">
 
+  <!-- Seguridad: solo se permite cargar codigo y datos de los sitios que la app realmente usa.
+       Si algo deja de funcionar despues de un cambio, borra este meta para comprobar si fue la causa. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://unpkg.com https://www.gstatic.com https://apis.google.com; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: blob: https://tile.openstreetmap.org https://unpkg.com; font-src 'self' data:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://www.gstatic.com https://router.project-osrm.org https://api.github.com https://tile.openstreetmap.org; frame-src https://*.firebaseapp.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+
   <title>MetroRed Rioverde | Mapa, rutas y paradas</title>
 
   <meta name="description" content="Consulta el mapa de MetroRed en Rioverde y Ciudad Fernández, conoce sus rutas y paradas y revisa las estimaciones de recorrido de la Zona Media de San Luis Potosí.">
@@ -27,7 +32,8 @@
   <link rel="icon" type="image/png" href="icon.png">
   <link rel="apple-touch-icon" href="icon.png">
   <link rel="manifest" href="metrored.webmanifest">
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <!-- integrity: si alguien alterara Leaflet en el CDN, el navegador se niega a cargarlo -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
   <link rel="stylesheet" href="styles.css">
 
   <script type="application/ld+json">
@@ -85,10 +91,11 @@
     <div id="view" class="view"></div>
   </section>
 
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script src="app.js"></script>
   <script src="tester-access.js"></script>
   <script src="tester-panel.js"></script>
-  <script>if ('serviceWorker' in navigator) window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));</script>
+  <!-- El service worker ahora se registra desde app.js (sin scripts en linea). -->
 </body>
+
 </html>
