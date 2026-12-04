@@ -39,7 +39,7 @@ Ya sea que vayas a clases, al trabajo, de compras o a visitar a alguien entre **
 * 🗺️ **Mapa interactivo + lista de paradas:** Ubica el recorrido y revisa los puntos clave del mapa público de la SCT.
 * ⏱️ **Tiempos estimados de llegada (ETA):** Mira en cuánto tiempo llega el siguiente autobús a tu parada.
 * 🚍 **Dos rutas principales cubiertas:** **L1 Rioverde–Ciudad Fernández** y **L2 Eje Norte–Sur**.
-* 📡 **Listo para crecer a GPS real:** Hoy funciona con una simulación fluida (4 unidades por línea, ~50 min de ida y ~17 min de espera en base) y está preparado para conectarse a un servidor de ubicación real.
+* 📡 **Listo para crecer a GPS real:** Hoy funciona con una simulación fluida (4 unidades por línea, ~32 min de ida y ~17 min de espera en base) y está preparado para conectarse a un servidor de ubicación real.
 
 ---
 
@@ -57,9 +57,9 @@ Ya sea que vayas a clases, al trabajo, de compras o a visitar a alguien entre **
 
 ## 🗺️ Rutas incluidas en el prototipo
 
-| Línea | Recorrido | Unidades simuladas | Tiempo de ida aprox. | Espera en base aprox. |
-| :--- | :--- | :---: | :---: | :---: |
-| **L1** | **Rioverde – Ciudad Fernández** | 4 autobuses | ~50 min | ~17 min |
-| **L2** | **Eje Norte – Sur** | 4 autobuses | ~50 min | ~17 min |
+| Línea | Recorrido | Unidades simuladas | Tiempo de ida | Tiempo de regreso | Espera en base aprox. |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| **L1** | **Rioverde – Ciudad Fernández** | 4 autobuses | Estimado (sin medir) | Estimado (sin medir) | ~17 min |
+| **L2** | **Eje Norte – Sur** | 4 autobuses | 32 min (medido) | 43 min (medido) | ~17 min |
 
 > ⚠️ **Nota importante:** Este es un proyecto independiente y **no utiliza logos ni marcas oficiales**. Las ubicaciones de las paradas en el prototipo son aproximaciones tomadas del mapa público de la SCT y están pensadas para validarse con coordenadas exactas.
