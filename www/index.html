@@ -23,31 +23,89 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body class="dark">
-  <!-- Pantalla de carga -->
+  <!-- Pantalla de carga mejorada -->
   <div id="splash" class="splash" role="status">
-    <svg class="splash-art" viewBox="0 0 280 120" aria-hidden="true">
-      <line class="road" x1="0" y1="104" x2="280" y2="104"/>
-      <line class="road-dash" x1="0" y1="115" x2="280" y2="115"/>
-      <g class="sbus">
-        <path d="M24 36q0-6 6-6h208q14 0 17 14l3 20v22q0 4-4 4H28q-4 0-4-4z" fill="#fff"/>
-        <path d="M24 40h214q12 0 14 10l3 16H24z" fill="#10161a"/>
-        <rect x="56" y="38" width="128" height="34" fill="#0f8a4f"/>
-        <g fill="#203038"><rect x="62" y="43" width="24" height="15" rx="2"/><rect x="90" y="43" width="24" height="15" rx="2"/><rect x="146" y="43" width="32" height="15" rx="2"/></g>
-        <g fill="#0b6b3d" stroke="#10161a" stroke-width="1.5"><rect x="119" y="42" width="11" height="44"/><rect x="130" y="42" width="11" height="44"/></g>
-        <rect x="190" y="43" width="34" height="23" rx="2" fill="#2b4049"/>
-        <path d="M229 43h9q8 0 10 9l3 16h-22z" fill="#3d5862"/>
-        <text x="144" y="84" font-family="system-ui,sans-serif" font-size="10" font-weight="900" fill="#0f8a4f">MetroRed</text>
-        <rect x="248" y="74" width="9" height="5" rx="2" fill="#ffd66b"/>
-        <rect x="24" y="72" width="4" height="9" fill="#e5484d"/>
-        <g fill="#ffa726"><rect x="44" y="28" width="7" height="3" rx="1"/><rect x="136" y="28" width="7" height="3" rx="1"/><rect x="228" y="28" width="7" height="3" rx="1"/></g>
-        <g fill="#10161a"><circle cx="70" cy="89" r="14"/><circle cx="212" cy="89" r="14"/></g>
-        <g class="wheel"><circle cx="70" cy="89" r="8" fill="#cfd8dc"/><path d="M70 83v12M64 89h12" stroke="#607078" stroke-width="2"/></g>
-        <g class="wheel"><circle cx="212" cy="89" r="8" fill="#cfd8dc"/><path d="M212 83v12M206 89h12" stroke="#607078" stroke-width="2"/></g>
-      </g>
-    </svg>
-    <b>MetroRed Rioverde</b>
-    <span>Cargando el mapa…</span>
+    <div class="splash-glow" aria-hidden="true"></div>
+
+    <div class="splash-inner">
+      <div class="splash-brand">
+        <b>MetroRed <em>Rioverde</em></b>
+        <small class="splash-badge">Zona Media · SLP</small>
+      </div>
+
+      <div class="splash-stage" aria-hidden="true">
+        <div class="speed-line sl1"></div>
+        <div class="speed-line sl2"></div>
+        <div class="speed-line sl3"></div>
+
+        <div class="bus-wrap">
+          <div class="headlight-beam"></div>
+          <svg class="splash-art" viewBox="0 0 280 112" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="mrBody" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#ffffff"/>
+                <stop offset="70%" stop-color="#e4ece9"/>
+                <stop offset="100%" stop-color="#c3d4cd"/>
+              </linearGradient>
+              <linearGradient id="mrStripe" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stop-color="#0b7a52"/>
+                <stop offset="55%" stop-color="#10d98a"/>
+                <stop offset="100%" stop-color="#22d3c5"/>
+              </linearGradient>
+              <linearGradient id="mrGlass" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#1f3530"/>
+                <stop offset="100%" stop-color="#0b1412"/>
+              </linearGradient>
+            </defs>
+
+            <g class="sbus">
+              <!-- Sombra -->
+              <ellipse cx="140" cy="100" rx="116" ry="5" fill="#000" opacity=".45"/>
+
+              <!-- Carrocería -->
+              <path d="M22 30q0-8 10-8h198q18 0 22 18l4 24v20q0 6-6 6H28q-6 0-6-6z" fill="url(#mrBody)"/>
+
+              <!-- Franja verde esmeralda/turquesa MetroRed -->
+              <path d="M22 62h234v11H22z" fill="url(#mrStripe)"/>
+              <path d="M22 57h172l-8 5H22z" fill="#22d3c5" opacity=".7"/>
+
+              <!-- Ventanas panorámicas -->
+              <rect x="34" y="30" width="154" height="24" rx="5" fill="url(#mrGlass)"/>
+              <path d="M196 30h26q14 0 18 14l2 10h-46z" fill="url(#mrGlass)"/>
+
+              <!-- Reflejos en vidrio -->
+              <path d="M48 30h16l-12 24H36z" fill="#fff" opacity=".09"/>
+              <path d="M112 30h12l-12 24h-10z" fill="#fff" opacity=".07"/>
+              <path d="M208 30h14l-10 24h-10z" fill="#fff" opacity=".12"/>
+
+              <!-- Divisiones y puerta -->
+              <rect x="82" y="30" width="3" height="24" fill="#0b1412"/>
+              <rect x="134" y="30" width="3" height="24" fill="#0b1412"/>
+              <rect x="148" y="30" width="32" height="58" rx="2" fill="#0b1412" opacity=".18"/>
+              <rect x="163" y="30" width="2" height="58" fill="#0b1412" opacity=".35"/>
+
+              <!-- Luces LED -->
+              <rect x="245" y="70" width="12" height="6" rx="3" fill="#e0f2fe"/>
+              <rect x="22" y="68" width="5" height="10" rx="2" fill="#ef4444"/>
+              <rect x="52" y="19" width="16" height="3" rx="1.5" fill="#10d98a"/>
+
+              <!-- Llantas girando -->
+              <g class="wheel"><circle cx="72" cy="89" r="14" fill="#0b1412"/><circle cx="72" cy="89" r="9.5" fill="#1a2925" stroke="#9fb5ad" stroke-width="1.6"/><circle cx="72" cy="89" r="3.5" fill="#10d98a"/><path d="M72 80v18M63 89h18" stroke="#9fb5ad" stroke-width="1.5" opacity=".7"/></g>
+              <g class="wheel"><circle cx="206" cy="89" r="14" fill="#0b1412"/><circle cx="206" cy="89" r="9.5" fill="#1a2925" stroke="#9fb5ad" stroke-width="1.6"/><circle cx="206" cy="89" r="3.5" fill="#10d98a"/><path d="M206 80v18M197 89h18" stroke="#9fb5ad" stroke-width="1.5" opacity=".7"/></g>
+            </g>
+          </svg>
+        </div>
+
+        <div class="splash-road">
+          <div class="road-dash-bar"></div>
+        </div>
+      </div>
+
+      <div class="splash-loader"><i class="splash-loader-bar"></i></div>
+      <span class="splash-txt">Cargando el mapa…</span>
+    </div>
   </div>
+
   <script>setTimeout(function(){var s=document.getElementById('splash');if(s)s.remove();},8000);</script>
 
   <div id="map"></div>
