@@ -284,10 +284,10 @@ body:not(.more) .bus-icon { width:52px; height:52px; margin:-9px; font-size:27px
 .splash-art { width:min(320px,85vw); overflow:hidden; }
 .road { stroke:#10d98a; stroke-width:4; }
 .road-dash { stroke:#22d3c5; stroke-width:3; stroke-dasharray:22 18; animation:road .6s linear infinite; }
-.sbus { animation:drive 2.4s cubic-bezier(.45,.05,.55,.95) infinite alternate; }
+.sbus { animation:drive .45s ease-in-out infinite alternate; }
 .wheel { transform-box:fill-box; transform-origin:center; animation:spin .7s linear infinite; }
 @keyframes road { to { stroke-dashoffset:40; } }
-@keyframes drive { from { transform:translateX(-45px); } to { transform:translateX(45px); } }
+@keyframes drive { from { transform:translateY(0); } to { transform:translateY(1.2px); } }
 @keyframes spin { to { transform:rotate(360deg); } }
 @media (prefers-reduced-motion:reduce) { .road-dash, .sbus, .wheel { animation:none; } }
 
