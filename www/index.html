@@ -1,61 +1,54 @@
 <!doctype html>
 <html lang="es" translate="no">
-
 <head>
   <meta charset="utf-8">
+  <meta name="google" content="notranslate">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#064d2e">
-
-  <!-- Seguridad: solo se permite cargar codigo y datos de los sitios que la app realmente usa.
-       Si algo deja de funcionar despues de un cambio, borra este meta para comprobar si fue la causa. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://unpkg.com https://www.gstatic.com https://apis.google.com; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: blob: https://tile.openstreetmap.org https://unpkg.com; font-src 'self' data:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://www.gstatic.com https://router.project-osrm.org https://api.github.com https://tile.openstreetmap.org; frame-src https://*.firebaseapp.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
-  <meta name="referrer" content="strict-origin-when-cross-origin">
-
+  <meta name="theme-color" content="#0b1412">
   <title>MetroRed Rioverde | Mapa, rutas y paradas</title>
-
   <meta name="description" content="Consulta el mapa de MetroRed en Rioverde y Ciudad Fernández, conoce sus rutas y paradas y revisa las estimaciones de recorrido de la Zona Media de San Luis Potosí.">
-
   <meta name="robots" content="index, follow">
   <link rel="canonical" href="https://metrored.enrioverde.com/">
-
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="MetroRed Rioverde">
   <meta property="og:title" content="MetroRed Rioverde | Mapa y rutas">
   <meta property="og:description" content="Explora las rutas, paradas y estimaciones de MetroRed en Rioverde y Ciudad Fernández.">
   <meta property="og:url" content="https://metrored.enrioverde.com/">
   <meta property="og:locale" content="es_MX">
-
   <meta name="twitter:card" content="summary">
-  <meta name="twitter:title" content="MetroRed Rioverde">
-  <meta name="twitter:description" content="Mapa, rutas y paradas de MetroRed en la Zona Media.">
-
   <link rel="icon" type="image/png" href="icon.png">
   <link rel="apple-touch-icon" href="icon.png">
   <link rel="manifest" href="metrored.webmanifest">
-  <!-- integrity: si alguien alterara Leaflet en el CDN, el navegador se niega a cargarlo -->
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <link rel="stylesheet" href="styles.css">
-
-  <script type="application/ld+json">
-  {
-    "@context": "https://schema.org",
-    "@type": "WebSite",
-    "name": "MetroRed Rioverde",
-    "alternateName": ["MetroRed", "MetroRed Rioverde SLP"],
-    "url": "https://metrored.enrioverde.com/"
-  }
-  </script>
 </head>
+<body class="dark">
+  <!-- Pantalla de carga -->
+  <div id="splash" class="splash" role="status">
+    <svg class="splash-art" viewBox="0 0 280 120" aria-hidden="true">
+      <line class="road" x1="0" y1="100" x2="280" y2="100"/>
+      <line class="road-dash" x1="0" y1="112" x2="280" y2="112"/>
+      <g class="sbus">
+        <rect x="80" y="34" width="120" height="56" rx="16" fill="#10d98a"/>
+        <rect x="92" y="44" width="24" height="20" rx="5" fill="#0b1412"/>
+        <rect x="122" y="44" width="24" height="20" rx="5" fill="#0b1412"/>
+        <rect x="152" y="44" width="36" height="20" rx="5" fill="#0b1412"/>
+        <rect x="80" y="70" width="120" height="6" fill="#22d3c5"/>
+        <g class="wheel"><circle cx="108" cy="90" r="11" fill="#eafff6"/><path d="M108 82v16M100 90h16" stroke="#0b1412" stroke-width="3"/></g>
+        <g class="wheel"><circle cx="172" cy="90" r="11" fill="#eafff6"/><path d="M172 82v16M164 90h16" stroke="#0b1412" stroke-width="3"/></g>
+      </g>
+    </svg>
+    <b>MetroRed Rioverde</b>
+    <span>Cargando el mapa…</span>
+  </div>
+  <script>setTimeout(function(){var s=document.getElementById('splash');if(s)s.remove();},8000);</script>
 
-<body>
   <div id="map"></div>
 
   <header class="topbar">
     <div class="brand">
-      <img class="logo-img" src="icon.png" alt="MetroRed SLP GPS">
-      <div>
-        <strong>MetroRed Rioverde</strong>
-      </div>
+      <img class="logo-img" src="icon.png" alt="">
+      <div><strong>MetroRed Rioverde</strong></div>
     </div>
     <span id="status" class="status">BETA</span>
   </header>
@@ -70,32 +63,61 @@
     </div>
   </div>
 
-  <button id="locBtn" class="locbtn" aria-label="Mi ubicaci&#xF3;n">&#x1F4CD;</button>
+  <button id="locBtn" class="locbtn">📍 Mi ubicación</button>
   <div id="perm" class="perm" hidden>
     <div class="permbox">
-      <div class="permic">&#x1F4CD;</div>
-      <b>&#xBF;Permites usar tu ubicaci&#xF3;n?</b>
-      <p>Para saber en qu&#xE9; parada est&#xE1;s y cu&#xE1;nto falta para el siguiente MetroRed. Solo te lo pedimos una vez.</p>
-      <button id="permOk">Permitir ubicaci&#xF3;n</button>
+      <div class="permic">📍</div>
+      <b>¿Permites usar tu ubicación?</b>
+      <p>Así sabemos en qué estación estás y cuánto falta para tu autobús. Solo lo preguntamos una vez.</p>
+      <button id="permOk">Sí, permitir</button>
       <button id="permNo" class="ghost">Ahora no</button>
     </div>
   </div>
 
   <section id="sheet" class="sheet">
-    <button id="grab" class="grab" aria-label="Subir o bajar el panel"><span></span></button>
-    <div id="net"></div>
-    <div id="near"></div>
-    <div id="fav"></div>
-    <nav id="lines" class="tabs"></nav>
-    <nav id="views" class="views"></nav>
-    <div id="view" class="view"></div>
+    <!-- app.js necesita este elemento; queda oculto -->
+    <button id="grab" hidden></button>
+
+    <div id="home">
+      <div class="st-row">
+        <div>
+          <span id="stLabel" class="st-label">Estás en la estación:</span>
+          <strong id="stName" class="st-name">Buscando…</strong>
+          <span id="stDist" class="st-dist"></span>
+        </div>
+        <button id="stChange" class="link-btn">Cambiar estación</button>
+      </div>
+      <label id="stPick" class="st-pick" hidden>Elige tu estación
+        <select id="stSelect"></select>
+      </label>
+      <button id="stGps" class="gps-btn" hidden>📍 Usar mi ubicación</button>
+      <div id="eta" class="hero" aria-live="polite"></div>
+      <p id="etaNote" class="eta-note">Estos datos son simulaciones; la unidad puede tardar un poco más o menos.</p>
+    </div>
+
+    <button id="backBtn" class="back-btn" hidden>← Volver al inicio</button>
+
+    <nav id="lines" class="tabs" aria-label="Elige tu línea"></nav>
+
+    <div id="homeExtra">
+      <button id="dirBtn" class="dir-btn"></button>
+      <button id="moreBtn" class="more-btn">Más opciones: horarios, paradas y avisos</button>
+    </div>
+
+    <div id="more" hidden>
+      <div id="net"></div>
+      <div id="near"></div>
+      <div id="fav"></div>
+      <nav id="views" class="views"></nav>
+      <div id="view" class="view"></div>
+    </div>
   </section>
 
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="app.js"></script>
+  <script src="home.js"></script>
   <script src="tester-access.js"></script>
   <script src="tester-panel.js"></script>
-  <!-- El service worker ahora se registra desde app.js (sin scripts en linea). -->
+  <script>if ('serviceWorker' in navigator) window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));</script>
 </body>
-
 </html>
