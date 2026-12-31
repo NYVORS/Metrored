@@ -160,20 +160,4 @@
   applyPrefs();
   state.map.attributionControl.setPosition('topleft');
   clearBuses(); drawAll(); renderNear(); focusMap(true);
-
-  // ---------- Pantalla de carga ----------
-  const start = Date.now();
-  let done = false;
-  function hideSplash() {
-    if (done) return;
-    done = true;
-    setTimeout(() => {
-      const s = $('splash');
-      if (!s) return;
-      s.classList.add('out');
-      setTimeout(() => s.remove(), 450);
-    }, Math.max(0, 1600 - (Date.now() - start)));
-  }
-  state.map.eachLayer(layer => { if (layer instanceof L.TileLayer) layer.once('load', hideSplash); });
-  setTimeout(hideSplash, 4500);
 })();
