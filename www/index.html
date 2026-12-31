@@ -21,19 +21,10 @@
   <link rel="manifest" href="metrored.webmanifest">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="splash.css">
 </head>
 <body class="dark">
-    <!-- Pantalla de carga minimalista tipo Uber -->
-  <div id="splash" class="splash" role="status">
-    <div class="splash-glow" aria-hidden="true"></div>
-    <div class="splash-inner">
-      <b class="nyvors-logo">NYVORS</b>
-      <span class="nyvors-sub">MetroRed Rioverde</span>
-    </div>
-  </div>
-
-
-  <script>setTimeout(function(){var s=document.getElementById('splash');if(s)s.remove();},8000);</script>
+  <script src="splash.js"></script>
 
   <div id="map"></div>
 
