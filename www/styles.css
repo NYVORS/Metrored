@@ -188,7 +188,7 @@ body.dark .tbl td { border-color: var(--line); }
 body.dark .near { color: #fff; }
 body.dark .near.warn { color: #7a4a00; }
 body.dark .report-buttons button { background: #244532; color: #e8f1ec; }
-body.dark #map .leaflet-tile { filter: invert(0.88) hue-rotate(180deg) brightness(0.86) contrast(0.9); }
+body.dark #map .leaflet-tile-pane { filter: invert(0.88) hue-rotate(180deg) brightness(0.86) contrast(0.9); }
 
 /* Agarradera */
 .grab { flex: none; align-self: stretch; width: 100%; height: 30px; margin: 0; padding: 0; border: 0; background: var(--bg); display: flex; align-items: center; justify-content: center; touch-action: none; cursor: grab; position: sticky; top: 0; z-index: 2; }
