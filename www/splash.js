@@ -66,15 +66,6 @@
 
       <div class="road-band">
         <div class="road-clip">
-          <svg class="road-grain" viewBox="0 0 400 120" preserveAspectRatio="none">
-            <defs>
-              <filter id="asphalt-noise" x="0%" y="0%" width="100%" height="100%">
-                <feTurbulence type="fractalNoise" baseFrequency="0.82" numOctaves="2" stitchTiles="stitch" result="n" />
-                <feColorMatrix type="matrix" values="0 0 0 0 0.5  0 0 0 0 0.5  0 0 0 0 0.5  0 0 0 0.14 0" in="n" />
-              </filter>
-            </defs>
-            <rect width="400" height="120" filter="url(#asphalt-noise)" />
-          </svg>
           <div id="truss-shadows" class="truss-shadows"></div>
           <div class="road-ao"></div>
           <div id="road-dashes" class="road-dashes"></div>
@@ -85,15 +76,6 @@
             <div class="bus-slot">
               <svg id="bus-svg" viewBox="0 0 720 212" preserveAspectRatio="xMidYMid meet">
                 <defs>
-                  <filter id="blur-penumbra" x="-15%" y="-60%" width="130%" height="220%">
-                    <feGaussianBlur stdDeviation="6.5" />
-                  </filter>
-                  <filter id="blur-contact" x="-15%" y="-60%" width="130%" height="220%">
-                    <feGaussianBlur stdDeviation="2.2" />
-                  </filter>
-                  <filter id="blur-beam" x="-40%" y="-40%" width="180%" height="180%">
-                    <feGaussianBlur stdDeviation="8" />
-                  </filter>
 
                   <linearGradient id="body-white" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stop-color="#f4f6f2" />
@@ -186,15 +168,15 @@
                 </defs>
 
                 <g id="bus-shadows">
-                  <ellipse id="shadow-penumbra" cx="364" cy="197" rx="328" ry="11" fill="rgba(0,0,0,0.26)" filter="url(#blur-penumbra)" />
-                  <ellipse cx="360" cy="194.5" rx="316" ry="5" fill="rgba(0,0,0,0.44)" filter="url(#blur-contact)" />
+                  <ellipse id="shadow-penumbra" cx="364" cy="197" rx="328" ry="11" fill="rgba(0,0,0,0.26)" />
+                  <ellipse cx="360" cy="194.5" rx="316" ry="5" fill="rgba(0,0,0,0.44)" />
                   <ellipse cx="178" cy="194.5" rx="30" ry="3.5" fill="rgba(0,0,0,0.72)" />
                   <ellipse cx="518" cy="194.5" rx="30" ry="3.5" fill="rgba(0,0,0,0.72)" />
                 </g>
 
                 <g id="bus-night-lights" opacity="0">
-                  <polygon points="38,140 -145,124 -145,204 38,154" fill="url(#headlight-beam)" filter="url(#blur-beam)" />
-                  <ellipse cx="696" cy="142" rx="14" ry="22" fill="rgba(218, 44, 48, 0.34)" filter="url(#blur-penumbra)" />
+                  <polygon points="38,140 -145,124 -145,204 38,154" fill="url(#headlight-beam)" />
+                  <ellipse cx="696" cy="142" rx="14" ry="22" fill="rgba(218, 44, 48, 0.34)" />
                 </g>
 
                 <g id="bus-chassis">
@@ -918,6 +900,9 @@
       let prevTime = 0;
       let distPx = 0;
       let wheelDeg = 0;
+      let nightFactor = 0;
+      let lastColor = -1000;
+      let busWidth = 0;
       let currentStatus = '';
 
       function setStatus(txt) {
@@ -937,7 +922,8 @@
         const elapsed = now - startTime;
         const t = clamp01(elapsed / TOTAL_DURATION);
 
-        const nightFactor = applyTimeOfDay(t);
+        // Colores y luces a ~30 cuadros por segundo: es lo mas pesado para telefonos de gama media
+        if (now - lastColor >= 32 || t >= 1) { nightFactor = applyTimeOfDay(t); lastColor = now; }
 
         // Barra de progreso y textos breves en español
         progressFill.style.width = (t * 100).toFixed(1) + '%';
@@ -981,8 +967,8 @@
         }
 
         // Sincronización matemática rueda ↔ asfalto (antihorario)
-        const rect = busSvg.getBoundingClientRect();
-        const scale = (rect.width > 0 ? rect.width : 360) / SVG_VIEW_W;
+        if (!busWidth) busWidth = busSvg.getBoundingClientRect().width;
+        const scale = (busWidth > 0 ? busWidth : 360) / SVG_VIEW_W;
         const realRadiusPx = WHEEL_RADIUS_SVG * scale;
         wheelDeg = (wheelDeg - ((deltaPx / Math.max(8, realRadiusPx)) * 180) / Math.PI) % 360;
         const rot = `rotate(${wheelDeg.toFixed(2)})`;
