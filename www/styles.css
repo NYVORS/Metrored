@@ -307,65 +307,6 @@ body:not(.more) .bus-icon { width: 52px; height: 52px; margin: -9px; font-size: 
 .permbox button { min-height: 54px; font-size: 18px; background: var(--emerald); color: #04241a; }
 .permbox button.ghost { background: var(--card); color: var(--ink); }
 
-/* Pantalla de carga minimalista */
-.splash {
-  position: fixed;
-  inset: 0;
-  z-index: 100000;
-  background: radial-gradient(circle at 50% 45%, #113026 0%, #0b1412 58%, #060b0a 100%);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  transition: opacity .45s ease;
-}
-.splash.out {
-  opacity: 0;
-  pointer-events: none;
-}
-.splash-glow {
-  position: absolute;
-  width: 320px;
-  height: 320px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(16, 217, 138, .18), transparent 70%);
-  filter: blur(28px);
-  pointer-events: none;
-}
-.splash-inner {
-  position: relative;
-  z-index: 1;
-  text-align: center;
-  animation: nyvorsIn .6s ease-out both;
-}
-.nyvors-logo {
-  display: block;
-  font-size: 42px;
-  font-weight: 900;
-  letter-spacing: 6px;
-  color: #ffffff;
-  line-height: 1;
-  padding-left: 6px;
-}
-.nyvors-sub {
-  display: block;
-  margin-top: 10px;
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 1.5px;
-  text-transform: uppercase;
-  color: #10d98a;
-  opacity: .9;
-}
-
-@keyframes nyvorsIn {
-  from { opacity: 0; transform: translateY(8px) scale(.98); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .splash-inner { animation: none; }
-}
-
 /* Pantallas bajas */
 @media (max-height:720px) {
   .sheet, body.dark .sheet { max-height: 66vh; padding-top: 10px; }
