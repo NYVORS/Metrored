@@ -43,6 +43,25 @@ jobs:
           if [ ! -d android ]; then npx cap add android; fi
           npx cap sync android
 
+      - name: Splash nativo con el color del cielo de dia
+        run: |
+          python3 - <<'PY'
+          import re
+          res = 'android/app/src/main/res'
+          open(res + '/values/mr_splash.xml', 'w').write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="mr_splash_sky">#5E8FC4</color>\n</resources>\n')
+          p = res + '/values/styles.xml'
+          s = open(p).read()
+          style = ('<style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">\n'
+                   '        <item name="android:background">@color/mr_splash_sky</item>\n'
+                   '        <item name="windowSplashScreenBackground">@color/mr_splash_sky</item>\n'
+                   '        <item name="windowSplashScreenAnimatedIcon">@android:color/transparent</item>\n'
+                   '    </style>')
+          s2, n = re.subn(r'<style name="AppTheme\.NoActionBarLaunch".*?</style>', lambda m: style, s, flags=re.S)
+          if n != 1:
+              raise SystemExit('No se encontro el tema de arranque en styles.xml')
+          open(p, 'w').write(s2)
+          PY
+
       - name: Version del APK (para que Android acepte la actualizacion)
         run: |
           G=android/app/build.gradle
