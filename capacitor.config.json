@@ -1,5 +1,8 @@
 {
   "appId": "mx.metrored.envivo",
   "appName": "MetroRed ",
-  "webDir": "www"
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#5e8fc4"
+  }
 }
