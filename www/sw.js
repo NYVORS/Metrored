@@ -2,12 +2,11 @@
 // - Archivos de la app: red primero. Si la red tarda mas de 3.5 s (o no hay), se abre la copia guardada y la descarga sigue en segundo plano.
 // - Librerias (Leaflet y Firebase, versiones fijas): se guardan y se abren de inmediato, asi la app inicia sin internet.
 // - Mapa: los cuadros que ya viste se guardan (maximo 250) para que el mapa no quede en blanco sin conexion.
-const SHELL_CACHE = 'metrored-shell-v12', LIB_CACHE = 'metrored-lib-v1', TILE_CACHE = 'metrored-tiles-v1';
-const CORE = ['./', './index.html', './styles.css', './app.js', './splash.css', './splash.js', './home.js', './icon.png', './metrored.webmanifest'];
+const SHELL_CACHE = 'metrored-shell-v13', LIB_CACHE = 'metrored-lib-v1', TILE_CACHE = 'metrored-tiles-v1';
+const CORE = ['./', './index.html', './styles.css', './app.js', './splash.css', './splash.js', './home.js', './icon.png', './metrored.webmanifest', './leaflet.css', './leaflet.js'];
 const OPTIONAL = ['./tester-access.js', './tester-panel.js'];
 const FB = 'https://www.gstatic.com/firebasejs/10.14.1/firebase-';
 const LIBS = [
-  'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css', 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js',
   FB + 'app-compat.js', FB + 'auth-compat.js', FB + 'firestore-compat.js',
 ];
 const SLOW_MS = 3500, TILE_MAX = 250;
